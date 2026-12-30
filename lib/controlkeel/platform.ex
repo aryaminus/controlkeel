@@ -258,14 +258,11 @@ defmodule ControlKeel.Platform do
   end
 
   def service_account_has_scope?(%ServiceAccount{} = account, required_scopes) do
-    scopes = MapSet.new(ServiceAccount.scope_list(account))
+    granted = ServiceAccount.scope_list(account)
 
     required_scopes
     |> List.wrap()
-    |> Enum.any?(fn required ->
-      required in ["*", "admin"] or MapSet.member?(scopes, required) or
-        MapSet.member?(scopes, "admin")
-    end)
+    |> Enum.any?(&ControlKeel.Authz.Scopes.matches?(granted, &1))
   end
 
   def list_policy_sets(org_id)
