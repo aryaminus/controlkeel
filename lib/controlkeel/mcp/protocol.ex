@@ -1532,7 +1532,7 @@ defmodule ControlKeel.MCP.Protocol do
           "The plan-quality scorer evaluates structured fields, not just submission_body — populate research_summary, options_considered, selected_option, rejected_options, implementation_steps, validation_plan, code_snippets, alignment_context, consulted_roles, codebase_findings, prior_art_summary, agent_spec_id, task_spec_id, agent_role, task_scope, out_of_scope, business_rules, domain_terms, allowed_actions, prohibited_actions, robustness_requirements, linked_policy_packs, linked_benchmark_suites, promotion_gates, allowed_semantic_changes, forbidden_semantic_changes, invariant_boundaries, requires_reapproval_if, harness_quality_checks, and scope_estimate for a strong score. " <>
           "Returns review_id, status (pending), and a URL where the human reviewer can approve or deny. " <>
           "After submission, poll ck_review_status until the decision is approved or denied before proceeding. " <>
-          "Use ck_review_feedback (human-facing) to record a decision on an existing review.",
+          "Human reviewers record decisions via the browser review URL (or local stdio ck_review_feedback in interactive local sessions).",
       "inputSchema" => %{
         "type" => "object",
         "required" => ["submission_body"],

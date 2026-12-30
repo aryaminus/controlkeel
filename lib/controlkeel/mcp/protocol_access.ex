@@ -242,9 +242,7 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
     byte_size(claimed) == byte_size(expected) and Plug.Crypto.secure_compare(claimed, expected)
   end
 
-  defp token_version_matches?(claims, _account) do
-    not Map.has_key?(claims, "sa_ver")
-  end
+  defp token_version_matches?(_claims, _account), do: false
 
   defp verify_audience(%{"aud" => audience}, %{audience: audience}), do: :ok
   defp verify_audience(_claims, _resource), do: {:error, :unauthorized}
