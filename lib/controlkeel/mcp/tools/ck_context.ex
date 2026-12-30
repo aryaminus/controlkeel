@@ -25,37 +25,25 @@ defmodule ControlKeel.MCP.Tools.CkContext do
       project_root = project_root(arguments, session)
       provider_status = ProviderBroker.status(project_root)
       workspace_context = workspace_context(session, project_root)
-      transcript_summary = Mission.transcript_summary(session.id)
       recent_events = Mission.list_session_events(session.id)
-      context_reacquisition = context_reacquisition(workspace_context)
 
-      context = %{
+      base = %{
         "session_id" => session.id,
         "project_root" => project_root,
         "session_title" => session.title,
         "risk_tier" => session.risk_tier,
         "compliance_profile" => session.workspace.compliance_profile,
         "active_findings" => active_findings_summary(session.findings),
-        "security_case_summary" => Mission.security_case_summary(session.findings),
         "autonomy_profile" => AutonomyLoop.session_autonomy_profile(session),
-        "outcome_profile" => AutonomyLoop.session_outcome_profile(session),
         "improvement_loop" => AutonomyLoop.session_improvement_loop(session),
         "budget_summary" => budget_summary(session),
-        "boundary_summary" => Intent.boundary_summary(session.execution_brief || %{}),
         "current_task" => task_summary(task),
-        "past_patterns" => past_patterns(session),
-        "proof_summary" => Mission.proof_summary_for_task(task),
         "planning_context" => planning_context(task),
-        "task_augmentation" => TaskAugmentation.build(session, task, workspace_context),
         "memory_hits" => memory_hits(session, task),
         "precedent" => precedent_hits(session),
-        "resume_packet" => resume_packet(task),
         "workspace_context" => workspace_context,
         "workspace_cache_key" => workspace_context["cache_key"],
-        "context_reacquisition" => context_reacquisition,
-        "instruction_hierarchy" => TrustBoundary.instruction_hierarchy(),
         "recent_events" => recent_events,
-        "transcript_summary" => transcript_summary,
         "provider_status" => %{
           "source" => provider_status["selected_source"],
           "provider" => provider_status["selected_provider"],
@@ -66,18 +54,32 @@ defmodule ControlKeel.MCP.Tools.CkContext do
         "attach_advisory" => attach_advisory(project_root, provider_status["bootstrap"])
       }
 
-      {:ok, apply_detail_level(context, arguments)}
+      case Map.get(arguments, "detail_level", "compact") do
+        value when value in ["full", :full] ->
+          full =
+            Map.merge(base, %{
+              "detail_level" => "full",
+              "security_case_summary" => Mission.security_case_summary(session.findings),
+              "outcome_profile" => AutonomyLoop.session_outcome_profile(session),
+              "boundary_summary" => Intent.boundary_summary(session.execution_brief || %{}),
+              "past_patterns" => past_patterns(session),
+              "proof_summary" => Mission.proof_summary_for_task(task),
+              "task_augmentation" => TaskAugmentation.build(session, task, workspace_context),
+              "resume_packet" => resume_packet(task),
+              "context_reacquisition" => context_reacquisition(workspace_context),
+              "instruction_hierarchy" => TrustBoundary.instruction_hierarchy(),
+              "transcript_summary" => Mission.transcript_summary(session.id)
+            })
+
+          {:ok, full}
+
+        _ ->
+          {:ok, compact_context(base)}
+      end
     end
   end
 
   def call(_arguments), do: {:error, {:invalid_arguments, "Tool arguments must be an object"}}
-
-  defp apply_detail_level(context, arguments) do
-    case Map.get(arguments, "detail_level", "compact") do
-      value when value in ["full", :full] -> Map.put(context, "detail_level", "full")
-      _ -> compact_context(context)
-    end
-  end
 
   # Compact context is what an agent needs to act: open blockers, budget, the
   # current task and its review gate, a short recent history, and the next
