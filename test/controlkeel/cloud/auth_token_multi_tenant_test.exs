@@ -63,7 +63,7 @@ defmodule ControlKeel.Cloud.AuthTokenMultiTenantTest do
     test "successful verify touches last_seen_at on the registered row" do
       remote = fresh_identity()
 
-      {:ok, %{last_seen_at: before}} =
+      {:ok, enrolled} =
         KeyRegistry.enroll(%{
           workspace_id: remote.workspace_id,
           public_key: remote.public_key,
@@ -73,13 +73,17 @@ defmodule ControlKeel.Cloud.AuthTokenMultiTenantTest do
           org_id: nil
         })
 
-      Process.sleep(1100)
+      earlier = DateTime.add(DateTime.utc_now() |> DateTime.truncate(:second), -60, :second)
+
+      enrolled
+      |> Ecto.Changeset.change(last_seen_at: earlier)
+      |> ControlKeel.Repo.update!()
 
       {:ok, token} = AuthToken.sign(remote)
       assert {:ok, _claims} = AuthToken.verify(token)
 
       {:ok, key} = KeyRegistry.fetch(remote.workspace_id)
-      assert DateTime.compare(key.last_seen_at, before) == :gt
+      assert DateTime.compare(key.last_seen_at, earlier) == :gt
     end
 
     test "rejects a token signed by a key not in the registry and not local" do
