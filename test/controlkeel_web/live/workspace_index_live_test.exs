@@ -200,7 +200,7 @@ defmodule ControlKeelWeb.WorkspaceIndexLiveTest do
       refute render(view) =~ "Workspace Other created."
     end
 
-    test "member role is refused server-side", %{org: org, owner: owner} do
+    test "member role is refused server-side", %{org: org} do
       member = create_user!("ws-member@example.com")
       add_active_membership(member.id, org.id, "member")
 

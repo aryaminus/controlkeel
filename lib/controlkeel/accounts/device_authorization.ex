@@ -85,7 +85,4 @@ defmodule ControlKeel.Accounts.DeviceAuthorization do
     do: DateTime.compare(expires_at, DateTime.utc_now()) != :gt
 
   def expired?(%__MODULE__{}), do: false
-
-  @doc "Approved and still redeemable."
-  def redeemable?(%__MODULE__{} = auth), do: auth.status == "approved" and not expired?(auth)
 end

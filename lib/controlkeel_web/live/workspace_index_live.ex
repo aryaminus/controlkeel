@@ -95,25 +95,24 @@ defmodule ControlKeelWeb.WorkspaceIndexLive do
     ~H"""
     <section class="w-full space-y-6">
       <div class="flex items-center justify-between gap-4">
-      <div class="space-y-2">
-        <h1 class="text-xl font-semibold tracking-tight sm:text-2xl text-foreground">
-          Workspaces
-        </h1>
-        <p class="text-sm text-muted-foreground">
-          Workspaces group sessions, findings, and budgets under this organization.
-        </p>
-      </div>
+        <div class="space-y-2">
+          <h1 class="text-xl font-semibold tracking-tight sm:text-2xl text-foreground">
+            Workspaces
+          </h1>
+          <p class="text-sm text-muted-foreground">
+            Workspaces group sessions, findings, and budgets under this organization.
+          </p>
+        </div>
 
-      <div class="flex items-center justify-end gap-3">
-        <.button
-          variant="outline"
-          phx-click="new_workspace"
-          class="shrink-0 rounded-full px-4 py-2 text-sm font-medium"
-        >
-          <.icon name="hero-plus" class="size-4" /> New Workspace
-        </.button>
-      </div>
-
+        <div class="flex items-center justify-end gap-3">
+          <.button
+            variant="outline"
+            phx-click="new_workspace"
+            class="shrink-0 rounded-full px-4 py-2 text-sm font-medium"
+          >
+            <.icon name="hero-plus" class="size-4" /> New Workspace
+          </.button>
+        </div>
       </div>
 
       <%= if @workspaces == [] do %>

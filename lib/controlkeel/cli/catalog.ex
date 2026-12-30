@@ -49,8 +49,6 @@ defmodule ControlKeel.CLI.Catalog do
     ArgumentError -> nil
   end
 
-  def for_family(family) when is_atom(family), do: Enum.filter(all(), &(&1.family == family))
-
   def for_path_args(args) when is_list(args) do
     normalized = normalize_tokens(args)
 

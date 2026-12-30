@@ -162,9 +162,7 @@ defmodule ControlKeelWeb.Router do
     # GET /policies survives as a redirect (declared in the sunset group
     # above) landing on that tab — default org in local mode, the
     # signed-in cloud user's newest org otherwise.
-    # /skills removed from the router: SkillsLive and its test are kept so
-    # the page can return under a different scope (org or workspace) later
-    # instead of a global surface. GET /skills now falls through to the
+    # /skills removed from the router; GET /skills falls through to the
     # ":org_slug" live block and the invalid-org handler.
     # /dashboard removed from the router: DashboardLive was the last global
     # operator page and its stats were computed across every org. The org

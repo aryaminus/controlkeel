@@ -1013,9 +1013,7 @@ defmodule ControlKeel.ObservabilityTest do
 
     # Re-materializing within the same workspace reuses its suite (idempotent).
     assert %{materialized: 0, existing: 1} =
-             Observability.materialize_benchmark_drafts(
-               workspace_id: ws_a_session.workspace_id
-             )
+             Observability.materialize_benchmark_drafts(workspace_id: ws_a_session.workspace_id)
   end
 
   test "generate_benchmark_drafts/1 creates human-gated drafts idempotently" do

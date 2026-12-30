@@ -24,17 +24,6 @@ defmodule ControlKeelWeb.ApiLocalAuthzTest do
     :ok
   end
 
-  defp bootstrap_conn(conn) do
-    # Configure the token then present it: authenticated bootstrap caller.
-    Application.put_env(:controlkeel, :api_token, @test_token)
-
-    on_exit(fn ->
-      Application.put_env(:controlkeel, :api_token, nil)
-    end)
-
-    put_req_header(conn, "authorization", "Bearer " <> @test_token)
-  end
-
   describe "loopback gate" do
     test "loopback peer passes without a token", %{conn: conn} do
       conn = get(conn, ~p"/api/v1/sessions")

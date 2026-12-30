@@ -190,9 +190,9 @@ defmodule ControlKeelWeb.OrganizationSettingsLive do
         # Best-effort email delivery. Token banner remains as visible fallback,
         # so a mailer failure does not block the operator from completing the invite.
         _ =
-        ControlKeel.Mailer.deliver_invitation(%{email: user.email}, raw_token,
-          expires_at: membership.expires_at
-        )
+          ControlKeel.Mailer.deliver_invitation(%{email: user.email}, raw_token,
+            expires_at: membership.expires_at
+          )
 
         {:noreply,
          socket
