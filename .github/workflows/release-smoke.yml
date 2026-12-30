@@ -53,6 +53,13 @@ jobs:
           echo "/usr/local/zig" >> "$GITHUB_PATH"
       - run: sudo apt-get update && sudo apt-get install -y xz-utils p7zip-full
       - run: mix deps.get
+      - name: Pre-fetch Tailwind binary (avoids Erlang httpc TLS cert depth error)
+        run: |
+          if [ ! -x _build/tailwind-linux-x64 ]; then
+            mkdir -p _build
+            curl -fsSL -o _build/tailwind-linux-x64 "https://github.com/tailwindlabs/tailwindcss/releases/download/v4.1.12/tailwindcss-linux-x64"
+            chmod +x _build/tailwind-linux-x64
+          fi
       - run: mix assets.deploy
       - name: Build and smoke Linux
         run: |
@@ -122,6 +129,13 @@ jobs:
           echo "/usr/local/zig" >> "$GITHUB_PATH"
       - run: sudo apt-get update && sudo apt-get install -y xz-utils p7zip-full
       - run: mix deps.get
+      - name: Pre-fetch Tailwind binary (avoids Erlang httpc TLS cert depth error)
+        run: |
+          if [ ! -x _build/tailwind-linux-x64 ]; then
+            mkdir -p _build
+            curl -fsSL -o _build/tailwind-linux-x64 "https://github.com/tailwindlabs/tailwindcss/releases/download/v4.1.12/tailwindcss-linux-x64"
+            chmod +x _build/tailwind-linux-x64
+          fi
       - run: mix assets.deploy
       - name: Build Windows binary
         run: |
@@ -184,6 +198,13 @@ jobs:
           brew list xz >/dev/null 2>&1 || brew install xz
           brew list p7zip >/dev/null 2>&1 || brew install p7zip
       - run: mix deps.get
+      - name: Pre-fetch Tailwind binary (avoids Erlang httpc TLS cert depth error)
+        run: |
+          if [ ! -x _build/tailwind-macos-arm64 ]; then
+            mkdir -p _build
+            curl -fsSL -o _build/tailwind-macos-arm64 "https://github.com/tailwindlabs/tailwindcss/releases/download/v4.1.12/tailwindcss-macos-arm64"
+            chmod +x _build/tailwind-macos-arm64
+          fi
       - run: mix assets.deploy
       - name: Build and smoke macOS targets
         run: |
