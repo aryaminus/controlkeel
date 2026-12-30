@@ -1,5 +1,5 @@
 defmodule ControlKeel.Budget.CostOptimizerTest do
-  use ControlKeel.DataCase
+  use ExUnit.Case, async: true
 
   alias ControlKeel.Budget.CostOptimizer
 

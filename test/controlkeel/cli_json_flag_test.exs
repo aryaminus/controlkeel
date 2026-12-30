@@ -1,5 +1,5 @@
 defmodule ControlKeel.CLI.JsonFlagTest do
-  use ControlKeel.DataCase
+  use ExUnit.Case, async: true
 
   alias ControlKeel.CLI
 

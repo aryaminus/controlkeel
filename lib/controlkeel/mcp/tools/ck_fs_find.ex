@@ -7,7 +7,7 @@ defmodule ControlKeel.MCP.Tools.CkFsFind do
   def call(arguments) when is_map(arguments) do
     with {:ok, session_id} <- Arguments.resolve_session_id(arguments),
          {:ok, query} <- Arguments.required_binary(arguments, "query"),
-         {:ok, limit} <- optional_integer(arguments, "limit", 50) do
+         {:ok, limit} <- Arguments.optional_integer(arguments, "limit", 50) do
       VirtualWorkspace.find(session_id, query,
         path: Map.get(arguments, "path", "."),
         limit: limit,
@@ -17,10 +17,4 @@ defmodule ControlKeel.MCP.Tools.CkFsFind do
   end
 
   def call(_arguments), do: {:error, {:invalid_arguments, "Tool arguments must be an object"}}
-
-  defp optional_integer(arguments, key, default) do
-    case Map.get(arguments, key, default) do
-      value -> Arguments.normalize_integer(value, key)
-    end
-  end
 end

@@ -22,6 +22,14 @@ defmodule ControlKeel.MCP.Arguments do
     end
   end
 
+  def optional_integer(arguments, key, default) when is_map(arguments) do
+    case Map.get(arguments, key, default) do
+      nil -> {:ok, default}
+      "" -> {:ok, default}
+      value -> normalize_integer(value, key)
+    end
+  end
+
   defp normalize_optional_integer_string(value, key) do
     value = String.trim(value)
 

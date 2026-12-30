@@ -600,10 +600,6 @@ defmodule ControlKeel.CLIRuntimeTest do
     assert File.exists?(Path.join(tmp_dir, "controlkeel/project.json"))
   end
 
-  test "attach writes companion artifacts and prints install guidance", %{tmp_dir: _tmp_dir} do
-    assert true
-  end
-
   test "codex attach supports mcp-only mode without native bundle install", %{tmp_dir: tmp_dir} do
     assert {:ok, init} = CLI.parse(["init", "--no-attach"])
 

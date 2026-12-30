@@ -832,9 +832,6 @@ defmodule ControlKeel.Accounts do
 
   defp broadcast_on_ok(other), do: other
 
-  @spec get_membership(integer()) :: Membership.t() | nil
-  def get_membership(id), do: Repo.get(Membership, id)
-
   @doc """
   List memberships for an org, excluding revoked rows by default.
 
@@ -853,13 +850,6 @@ defmodule ControlKeel.Accounts do
     |> maybe_exclude_revoked(opts)
     |> order_by([m], asc: m.id)
     |> Repo.all()
-  end
-
-  @spec count_memberships_for_org(integer()) :: non_neg_integer()
-  def count_memberships_for_org(org_id) do
-    Membership
-    |> where([m], m.org_id == ^org_id and m.status == "active")
-    |> Repo.aggregate(:count, :id)
   end
 
   @spec list_memberships_for_user(integer(), keyword()) :: [Membership.t()]

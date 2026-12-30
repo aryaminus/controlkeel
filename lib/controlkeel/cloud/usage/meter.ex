@@ -58,38 +58,10 @@ defmodule ControlKeel.Cloud.Usage.Meter do
     end
   end
 
-  @doc "Return total spend for `org_id` across a date range (inclusive)."
-  @spec usage_range(integer(), Date.t(), Date.t()) :: %{Date.t() => integer()}
-  @spec usage_range(integer(), Date.t(), Date.t(), :total) :: integer()
-  def usage_range(org_id, %Date{} = from, %Date{} = to, mode \\ :map) do
-    dates = Date.range(from, to)
-
-    result =
-      Enum.reduce(dates, %{}, fn date, acc ->
-        Map.put(acc, date, usage_for_date(org_id, date))
-      end)
-
-    if mode == :total do
-      Map.values(result) |> Enum.sum()
-    else
-      result
-    end
-  end
-
   @doc "Reset all usage data for `org_id`. Useful in tests."
   @spec reset(integer()) :: :ok
   def reset(org_id) when is_integer(org_id) do
     :ets.match_delete(@table, {{:spend, {org_id, :_}}, :_})
-    :ok
-  end
-
-  @doc "Reset all usage data. Useful in test setup."
-  @spec reset_all() :: :ok
-  def reset_all do
-    if :ets.whereis(@table) != :undefined do
-      :ets.delete_all_objects(@table)
-    end
-
     :ok
   end
 

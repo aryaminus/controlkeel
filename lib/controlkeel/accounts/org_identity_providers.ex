@@ -58,16 +58,6 @@ defmodule ControlKeel.Accounts.OrgIdentityProviders do
     |> Repo.all()
   end
 
-  @doc "All usable providers across all orgs, for the login screen."
-  @spec list_active() :: [OrgIdentityProvider.t()]
-  def list_active do
-    OrgIdentityProvider
-    |> where([p], p.status == "active")
-    |> order_by([p], asc: p.name)
-    |> preload(:org)
-    |> Repo.all()
-  end
-
   @doc "Find a usable provider by its organization slug and provider slug."
   @spec fetch_for_org(String.t(), String.t()) ::
           {:ok, OrgIdentityProvider.t()} | {:error, :not_found}

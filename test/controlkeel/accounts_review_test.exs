@@ -322,9 +322,7 @@ defmodule ControlKeel.AccountsReviewTest do
   describe "review_audit_events/1 ordering" do
     test "events appear oldest first", %{review: review, alice: alice, bob: bob, carol: carol} do
       {:ok, _} = Accounts.assign_review(review.id, bob.id, actor_user_id: alice.id)
-      Process.sleep(1100)
       {:ok, _} = Accounts.assign_review(review.id, carol.id, actor_user_id: alice.id)
-      Process.sleep(1100)
       {:ok, _} = Accounts.decide_review(review.id, carol.id, :approved)
 
       types = Accounts.review_audit_events(review.id) |> Enum.map(& &1.event_type)
