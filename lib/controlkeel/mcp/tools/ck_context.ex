@@ -18,14 +18,23 @@ defmodule ControlKeel.MCP.Tools.CkContext do
   import Ecto.Query, warn: false
 
   def call(arguments) when is_map(arguments) do
+    full? = Map.get(arguments, "detail_level", "compact") in ["full", :full]
+
+    session_opts =
+      if full? do
+        []
+      else
+        [invocations_limit: 0, reviews_limit: 0, task_edges_limit: 0]
+      end
+
     with {:ok, session_id} <- required_session_id(arguments),
          {:ok, task_id} <- Arguments.optional_integer(arguments, "task_id"),
-         {:ok, session} <- fetch_session(session_id, arguments),
+         {:ok, session} <- fetch_session(session_id, arguments, session_opts),
          {:ok, task} <- resolve_task(session, task_id) do
       project_root = project_root(arguments, session)
       provider_status = ProviderBroker.status(project_root)
       workspace_context = workspace_context(session, project_root)
-      recent_events = Mission.list_session_events(session.id)
+      recent_events = Mission.list_session_events(session.id, if(full?, do: 10, else: 5))
 
       base = %{
         "session_id" => session.id,
@@ -192,16 +201,16 @@ defmodule ControlKeel.MCP.Tools.CkContext do
   defp compact_list(list, limit) when is_list(list), do: Enum.take(list, limit)
   defp compact_list(_value, _limit), do: []
 
-  defp fetch_session(session_id, arguments) do
-    case Mission.get_session_context(session_id) do
-      nil -> fallback_active_session(arguments)
+  defp fetch_session(session_id, arguments, opts) do
+    case Mission.get_session_context(session_id, opts) do
+      nil -> fallback_active_session(arguments, opts)
       session -> {:ok, session}
     end
   end
 
-  defp fallback_active_session(arguments) do
+  defp fallback_active_session(arguments, opts) do
     with {:ok, active_session_id} <- resolve_active_session_id(arguments),
-         session when not is_nil(session) <- Mission.get_session_context(active_session_id) do
+         session when not is_nil(session) <- Mission.get_session_context(active_session_id, opts) do
       {:ok, session}
     else
       _ -> {:error, {:invalid_arguments, "Session not found"}}

@@ -2782,62 +2782,13 @@ defmodule ControlKeel.MCP.Protocol do
     end
   end
 
-  # Smart default groups based on project characteristics
-  defp smart_default_groups(project_root) do
-    try do
-      has_git = File.exists?(Path.join(project_root, ".git"))
-      has_tests = test_dir_exists?(project_root)
-      has_package_json = File.exists?(Path.join(project_root, "package.json"))
-      has_mix_exs = File.exists?(Path.join(project_root, "mix.exs"))
-      has_cargo_toml = File.exists?(Path.join(project_root, "Cargo.toml"))
-      has_agents_md = File.exists?(Path.join(project_root, "AGENTS.md"))
-
-      if has_agents_md do
-        :all
-      else
-        base_groups = ["core", "governance"]
-
-        additional_groups =
-          cond do
-            has_mix_exs ->
-              ["filesystem", "git", "observability", "skills", "checkpoints", "worktrees"]
-
-            has_package_json ->
-              ["filesystem", "git", "observability", "skills", "checkpoints", "worktrees"]
-
-            has_cargo_toml ->
-              ["filesystem", "git", "observability", "skills", "checkpoints", "worktrees"]
-
-            has_tests and has_git ->
-              ["filesystem", "git"]
-
-            has_git ->
-              ["git"]
-
-            true ->
-              ["filesystem"]
-          end
-
-        Enum.uniq(base_groups ++ additional_groups)
-      end
-    rescue
-      _ -> ["core", "governance"]
-    catch
-      :exit, _ -> ["core", "governance"]
-      :throw, _ -> ["core", "governance"]
-    end
-  end
-
-  defp test_dir_exists?(project_root) do
-    try do
-      ["test", "tests", "__tests__", "spec"]
-      |> Enum.any?(fn dir -> File.dir?(Path.join(project_root, dir)) end)
-    rescue
-      _ -> false
-    catch
-      :exit, _ -> false
-      :throw, _ -> false
-    end
+  # Smart default groups based on project characteristics.
+  # Keeps the default tools/list lean (~24% smaller than :all) by exposing core
+  # governance + always-exposed skills tools instead of dumping all 55 schemas
+  # on every turn. Callers can opt into additional groups via CK_MCP_TOOL_GROUPS
+  # or adaptive ToolGroupTracker usage.
+  defp smart_default_groups(_project_root) do
+    ["core", "governance"]
   end
 
   # Log tool group decisions for transparency and debugging

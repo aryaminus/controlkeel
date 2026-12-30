@@ -9,6 +9,7 @@ defmodule ControlKeel.Project.VirtualWorkspace do
   alias ControlKeel.Project.WorkspaceContext
 
   @max_read_lines 400
+  @max_read_bytes 65_536
   @max_find_results 200
   @max_grep_matches 200
 
@@ -69,25 +70,49 @@ defmodule ControlKeel.Project.VirtualWorkspace do
            normalize_positive_integer(Keyword.get(opts, :start_line, 1), "start_line"),
          {:ok, max_lines} <-
            normalize_positive_integer(Keyword.get(opts, :max_lines, @max_read_lines), "max_lines") do
+      clamped_max_lines = min(max_lines, @max_read_lines)
       lines = String.split(contents, "\n", trim: false)
       total_lines = length(lines)
-      sliced = Enum.slice(lines, start_line - 1, max_lines)
-      end_line = if sliced == [], do: start_line - 1, else: start_line + length(sliced) - 1
+      sliced = Enum.slice(lines, start_line - 1, clamped_max_lines)
+      {bounded_lines, bytes_truncated} = take_within_byte_budget(sliced, @max_read_bytes)
+
+      end_line =
+        if bounded_lines == [], do: start_line - 1, else: start_line + length(bounded_lines) - 1
 
       {:ok,
        %{
          "project_root" => root,
          "path" => relative_path,
-         "content" => Enum.join(sliced, "\n"),
+         "content" => Enum.join(bounded_lines, "\n"),
          "start_line" => start_line,
          "end_line" => end_line,
          "total_lines" => total_lines,
-         "truncated" => end_line < total_lines,
+         "truncated" => end_line < total_lines or bytes_truncated,
          "read_only" => true,
          "virtual_filesystem" => true,
          "tool" => "cat"
        }}
     end
+  end
+
+  defp take_within_byte_budget(lines, max_bytes) do
+    {acc, _bytes, truncated} =
+      Enum.reduce_while(lines, {[], 0, false}, fn line, {acc, used, _trunc} ->
+        size = byte_size(line) + 1
+
+        cond do
+          used + size <= max_bytes ->
+            {:cont, {[line | acc], used + size, false}}
+
+          acc == [] ->
+            {:halt, {[binary_part(line, 0, min(byte_size(line), max_bytes))], max_bytes, true}}
+
+          true ->
+            {:halt, {acc, used, true}}
+        end
+      end)
+
+    {Enum.reverse(acc), truncated}
   end
 
   def find(session_id, query, opts \\ []) when is_integer(session_id) and is_binary(query) do
