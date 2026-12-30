@@ -238,23 +238,6 @@ defmodule ControlKeel.Cloud.Telemetry.Ingestion do
     |> Repo.all()
   end
 
-  @doc "Recent received events scoped to a single enrolled workspace_id."
-  @spec recent_for_workspace(String.t(), keyword()) :: [ReceivedEvent.t()]
-  def recent_for_workspace(workspace_id, opts \\ []) when is_binary(workspace_id) do
-    recent(workspace_id, opts)
-  end
-
-  @doc "Per-kind event counts for a single workspace_id."
-  @spec counts_for_workspace(String.t()) :: %{String.t() => non_neg_integer()}
-  def counts_for_workspace(workspace_id) when is_binary(workspace_id) do
-    ReceivedEvent
-    |> where([e], e.workspace_id == ^workspace_id)
-    |> group_by([e], e.kind)
-    |> select([e], {e.kind, count(e.id)})
-    |> Repo.all()
-    |> Map.new()
-  end
-
   @doc """
   Funnel metrics for a single workspace.
 
@@ -272,24 +255,6 @@ defmodule ControlKeel.Cloud.Telemetry.Ingestion do
         }
   def funnel_metrics(workspace_id) when is_binary(workspace_id) do
     build_funnel_metrics(where(ReceivedEvent, [e], e.workspace_id == ^workspace_id))
-  end
-
-  @doc """
-  Funnel metrics across ALL workspaces.
-
-  **Admin only.** Use `funnel_metrics(workspace_id)` for tenant-facing surfaces.
-  """
-  @spec global_funnel_metrics() :: %{
-          total: non_neg_integer(),
-          by_kind: [{String.t(), non_neg_integer()}],
-          workspaces: non_neg_integer(),
-          install_success: non_neg_integer(),
-          attach_success: non_neg_integer(),
-          first_findings: non_neg_integer(),
-          last_received_at: DateTime.t() | nil
-        }
-  def global_funnel_metrics do
-    build_funnel_metrics(ReceivedEvent)
   end
 
   defp build_funnel_metrics(base_query) do

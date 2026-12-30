@@ -159,21 +159,6 @@ defmodule ControlKeel.Cloud.Mcp.AuditLog do
   # --- Global admin variants (operator dashboard only) ---
 
   @doc """
-  Counts grouped by tool_name + outcome across ALL workspaces.
-
-  **Admin only.** Use `counts_by_tool(workspace_id)` for tenant-facing surfaces.
-  """
-  @spec global_counts_by_tool() ::
-          [%{tool_name: String.t(), allowed: non_neg_integer(), denied: non_neg_integer()}]
-  def global_counts_by_tool do
-    ToolCall
-    |> group_by([c], [c.tool_name, c.outcome])
-    |> select([c], {c.tool_name, c.outcome, count(c.id)})
-    |> Repo.all()
-    |> group_and_format_tools()
-  end
-
-  @doc """
   Aggregate counts across ALL workspaces.
 
   **Admin only.** Use `summary(workspace_id)` for tenant-facing surfaces.

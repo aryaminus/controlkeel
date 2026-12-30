@@ -231,13 +231,21 @@ defmodule ControlKeel.MCP.Protocol do
 
   def handle_request(
         %{"jsonrpc" => "2.0", "method" => "resources/read", "id" => id, "params" => params},
-        _opts
+        opts
       ) do
     case mcp_stdio_boot_gate(id) do
       :ok ->
         case params do
           %{"uri" => uri} ->
-            resource_response(id, load_resource(uri, params))
+            with :ok <- authorize_tool("ck_skill_load", params, opts) do
+              resource_response(id, load_resource(uri, params))
+            else
+              {:error, {:forbidden, reason}} ->
+                error_response(id, -32001, reason)
+
+              {:error, reason} ->
+                error_response(id, -32001, inspect(reason))
+            end
 
           _ ->
             error_response(id, -32602, "resources/read requires a resource uri")

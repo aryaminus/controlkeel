@@ -194,20 +194,6 @@ defmodule ControlKeel.Cloud.RuntimeContext do
   end
 
   @doc """
-  Count packages by status across ALL workspaces.
-
-  **Admin only.** Use `status_counts/1` for tenant-facing surfaces.
-  """
-  @spec global_status_counts() :: %{String.t() => non_neg_integer()}
-  def global_status_counts do
-    RunPackage
-    |> group_by([p], p.status)
-    |> select([p], {p.status, count(p.id)})
-    |> Repo.all()
-    |> Map.new()
-  end
-
-  @doc """
   Newest-first list of recent run packages across ALL workspaces.
 
   **Admin only.** Use `list_for_workspace/2` for tenant-facing surfaces.
