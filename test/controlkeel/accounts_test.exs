@@ -160,7 +160,7 @@ defmodule ControlKeel.AccountsTest do
 
     test "list filters by status" do
       {:ok, disabled} = Accounts.create_user(%{email: "x@example.com"})
-      {:ok, _} = Accounts.disable_user(disabled.id)
+      disabled |> Ecto.Changeset.change(status: "disabled") |> Repo.update!()
 
       assert Enum.count(Accounts.list_users(status: "active")) == 1
       assert Enum.count(Accounts.list_users(status: "disabled")) == 1

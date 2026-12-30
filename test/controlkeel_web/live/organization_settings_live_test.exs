@@ -852,7 +852,7 @@ defmodule ControlKeelWeb.OrganizationSettingsLiveTest do
       member: member,
       member_m: member_m
     } do
-      {:ok, _} = Accounts.disable_user(member.id)
+      member |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
 
       {:ok, view, _html} = live(conn, ~p"/#{org.slug}/settings?tab=members")
 

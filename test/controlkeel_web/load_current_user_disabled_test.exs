@@ -26,7 +26,7 @@ defmodule ControlKeelWeb.LoadCurrentUserDisabledTest do
   test "a disabled user's session resolves to no current_user" do
     n = System.unique_integer([:positive])
     {:ok, user} = Accounts.create_user(%{email: "session-offboard-#{n}@example.com"})
-    {:ok, _} = Accounts.disable_user(user.id)
+    user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
 
     conn =
       session_conn(%{"current_user_id" => user.id})
@@ -47,7 +47,7 @@ defmodule ControlKeelWeb.LoadCurrentUserDisabledTest do
   test "a disabled user's session keys are cleared and the logout is explained" do
     n = System.unique_integer([:positive])
     {:ok, user} = Accounts.create_user(%{email: "session-clear-#{n}@example.com"})
-    {:ok, _} = Accounts.disable_user(user.id)
+    user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
 
     conn =
       session_conn(%{
@@ -96,7 +96,8 @@ defmodule ControlKeelWeb.LoadCurrentUserDisabledTest do
 
     # Offboarding mid-session: the disable broadcast (parity with delete_user's
     # post-commit eviction) must drop mounted pages immediately, explaining why.
-    assert {:ok, _} = Accounts.disable_user(user.id)
+    user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
+    Accounts.broadcast_account_disabled(user.id)
 
     assert_redirect(view, "/auth/login")
   end

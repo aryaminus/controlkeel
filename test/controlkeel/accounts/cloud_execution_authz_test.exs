@@ -123,7 +123,7 @@ defmodule ControlKeel.Accounts.CloudExecutionAuthzTest do
       workspace = MissionFixtures.workspace_fixture(%{org_id: org.id})
       user = insert_user("offboarded@example.com")
       insert_active_membership(user.id, org.id, "owner")
-      {:ok, _} = Accounts.disable_user(user.id)
+      user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
 
       assert {:error, :unauthorized} =
                Accounts.authorize_cloud_execution(workspace.id, user_id: user.id)
