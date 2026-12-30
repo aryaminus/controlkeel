@@ -3,6 +3,7 @@ defmodule ControlKeel.Project.Root do
 
   @markers [
     ".git",
+    "controlkeel/project.json",
     "mix.exs",
     "pyproject.toml",
     "setup.py",
@@ -43,6 +44,11 @@ defmodule ControlKeel.Project.Root do
   def project_root?(path \\ File.cwd!()) do
     resolve(path)
     |> has_project_marker?()
+  end
+
+  def vcs_or_build_root?(path \\ File.cwd!()) do
+    root = resolve(path)
+    Enum.any?(@markers -- ["controlkeel/project.json"], &File.exists?(Path.join(root, &1)))
   end
 
   def bound_project?(path \\ File.cwd!()) do

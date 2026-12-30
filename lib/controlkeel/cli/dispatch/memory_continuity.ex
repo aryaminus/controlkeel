@@ -15,8 +15,10 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
       resolved_root = Root.resolve(project_root)
 
       sessions =
-        Mission.list_recent_sessions(20)
+        Mission.list_recent_sessions(200)
         |> Enum.filter(&session_belongs_to_root?(&1, resolved_root, current_session.id))
+        |> ensure_current_session(current_session)
+        |> Enum.take(20)
 
       payload = %{
         "sessions" =>
@@ -120,6 +122,14 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
         "" -> true
         other -> Root.resolve(other) == resolved_root
       end
+    end
+  end
+
+  defp ensure_current_session(sessions, current_session) do
+    if Enum.any?(sessions, &(&1.id == current_session.id)) do
+      sessions
+    else
+      [current_session | sessions]
     end
   end
 end

@@ -216,7 +216,7 @@ defmodule ControlKeel.MCP.Tools.CkSession do
        when is_binary(project_root) and project_root != "" do
     resolved_root = ControlKeel.Project.Root.resolve(project_root)
 
-    Mission.list_recent_sessions(limit)
+    Mission.list_recent_sessions(max(limit * 20, 200))
     |> Enum.filter(fn session ->
       case get_in(session.metadata || %{}, ["runtime_context", "project_root"]) do
         nil -> true
@@ -224,6 +224,7 @@ defmodule ControlKeel.MCP.Tools.CkSession do
         other -> ControlKeel.Project.Root.resolve(other) == resolved_root
       end
     end)
+    |> Enum.take(limit)
   end
 
   defp list_scoped_sessions(limit, _project_root) do

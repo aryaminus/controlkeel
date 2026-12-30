@@ -123,21 +123,26 @@ defmodule ControlKeel.Project.LocalTest do
     refute File.exists?(Path.join(home_dir, "controlkeel/project.json"))
   end
 
-  test "project_database_path recognizes explicitly initialized marker-less folders", %{
+  test "subfolders of an initialized marker-less folder resolve back to the project root", %{
     tmp_dir: tmp_dir
   } do
     project_root = Path.join(tmp_dir, "markerless-init")
-    File.mkdir_p!(project_root)
+    subfolder = Path.join(project_root, "src/nested")
+    File.mkdir_p!(subfolder)
     assert ControlKeel.Runtime.Defaults.project_database_path(project_root) == nil
 
     assert {:ok, _binding, :created} = Local.init(%{}, project_root)
 
-    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) ==
-             Path.join([
-               ControlKeel.Project.Root.resolve(project_root),
-               "controlkeel",
-               "controlkeel.db"
-             ])
+    expected_root = ControlKeel.Project.Root.resolve(project_root)
+    assert ControlKeel.Project.Root.resolve(subfolder) == expected_root
+    assert {:ok, _binding, _session} = Local.load(subfolder)
+    # Does not strand a marker-less init session in a new empty project DB
+    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) == nil
+
+    # If a project DB file already exists, it is honored from subfolders too
+    project_db = Path.join([expected_root, "controlkeel", "controlkeel.db"])
+    File.write!(project_db, "")
+    assert ControlKeel.Runtime.Defaults.project_database_path(subfolder) == project_db
   end
 
   defp restore_env(key, nil), do: System.delete_env(key)
