@@ -13,8 +13,7 @@ defmodule ControlKeel.Application do
       mcp_stdio_detach_extra_loggers()
       :persistent_term.put(@mcp_backend_ready_key, :booting)
 
-      children =
-        base_children() ++ [mcp_stdio_server_child(), mcp_stdio_deferred_boot_task_child()]
+      children = [mcp_stdio_server_child(), mcp_stdio_deferred_boot_task_child()]
 
       case Supervisor.start_link(children, opts) do
         {:ok, supervisor} ->

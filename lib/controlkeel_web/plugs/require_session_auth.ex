@@ -79,7 +79,7 @@ defmodule ControlKeelWeb.Plugs.RequireSessionAuth do
     end
   end
 
-  defp resolve_session(id) when is_integer(id), do: Mission.get_session_context(id)
+  defp resolve_session(id) when is_integer(id), do: Mission.get_session_nav(id)
   defp resolve_session(_id), do: nil
 
   defp check_org_access(conn, session) do

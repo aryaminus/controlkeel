@@ -551,10 +551,7 @@ defmodule ControlKeel.MCP.Protocol do
     do: {:error, {:invalid_arguments, "Unknown tool: #{unknown}"}}
 
   defp track_tool_usage(project_root, tool_name) do
-    # Track usage asynchronously to avoid blocking tool calls
-    Task.start(fn ->
-      ControlKeel.MCP.ToolGroupTracker.track_tool_usage(project_root, tool_name)
-    end)
+    ControlKeel.MCP.ToolGroupTracker.track_tool_usage(project_root, tool_name)
   end
 
   def tool_groups, do: ToolGroups.groups()

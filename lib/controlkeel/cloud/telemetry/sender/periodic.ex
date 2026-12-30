@@ -176,8 +176,12 @@ defmodule ControlKeel.Cloud.Telemetry.Sender.Periodic do
   end
 
   defp schedule_next(state) do
-    ref = Process.send_after(self(), :tick, state.next_interval_ms)
-    %{state | timer_ref: ref}
+    if is_binary(Sender.endpoint()) and Sender.endpoint() != "" do
+      ref = Process.send_after(self(), :tick, state.next_interval_ms)
+      %{state | timer_ref: ref}
+    else
+      %{state | timer_ref: nil}
+    end
   end
 
   defp public_status(state) do
