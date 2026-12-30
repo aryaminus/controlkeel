@@ -176,7 +176,9 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
   end
 
   defp authorize_a2a_tool_call(auth_context, tool_name, arguments) do
-    with :ok <- Policy.check(auth_context, tool_name, "a2a"),
+    with {:ok, workspace_id} <- require_workspace(auth_context),
+         :ok <- Policy.check(auth_context, tool_name, "a2a"),
+         :ok <- Accounts.check_workspace_tool_policy(workspace_id, tool_name),
          :ok <- Guardrails.scan(arguments, tool_name),
          :ok <- verify_tool_scopes(auth_context.scopes, tool_name, "a2a"),
          :ok <- verify_workspace_scope(auth_context.service_account, arguments),

@@ -50,8 +50,9 @@ defmodule ControlKeelWeb.CloudWorkspaceController do
 
   def register(conn, params) do
     with {:ok, verified} <- Enrollment.verify(params),
-         {:ok, invite} <- resolve_invite(verified.invite_token),
          :ok <- ensure_fingerprint_unused(verified),
+         :ok <- ensure_workspace_enrollable(verified),
+         {:ok, invite} <- resolve_invite(verified.invite_token),
          {:ok, key, status} <- enroll(verified, invite) do
       conn
       |> put_status(status)
@@ -84,6 +85,9 @@ defmodule ControlKeelWeb.CloudWorkspaceController do
         # silently undo that, even for a caller that still holds the old key.
         conflict(conn, "workspace_registration_revoked")
 
+      {:error, :key_mismatch} ->
+        conflict(conn, "workspace_key_mismatch")
+
       {:error, %Ecto.Changeset{} = cs} ->
         conn
         |> put_status(:unprocessable_entity)
@@ -114,6 +118,17 @@ defmodule ControlKeelWeb.CloudWorkspaceController do
       nil -> :ok
       %Key{workspace_id: ^ws} -> :ok
       %Key{} -> {:error, :fingerprint_conflict}
+    end
+  end
+
+  # Pre-check before consuming a single-use invite so doomed registrations
+  # (revoked workspace or unauthorized key replacement) never burn an invite.
+  defp ensure_workspace_enrollable(%{workspace_id: ws, fingerprint: fp}) do
+    case Repo.get_by(Key, workspace_id: ws) do
+      nil -> :ok
+      %Key{revoked_at: %DateTime{}} -> {:error, :revoked}
+      %Key{fingerprint: ^fp} -> :ok
+      %Key{} -> {:error, :key_mismatch}
     end
   end
 

@@ -164,12 +164,17 @@ defmodule ControlKeel.Cloud.AuthToken do
   defp extract_claims(_), do: {:error, :malformed}
 
   defp resolve_public_key(workspace_id) do
-    case KeyRegistry.fetch(workspace_id) do
+    case KeyRegistry.fetch_status(workspace_id) do
       {:ok, %{public_key: pub_b64}} ->
         case Base.decode64(pub_b64) do
           {:ok, pub} -> {:ok, pub, :registry}
           :error -> {:error, :public_key_invalid}
         end
+
+      {:error, :revoked} ->
+        # Never fall back to local identity when a registry row exists and was
+        # explicitly revoked (prevents self-hosted single-node revocation bypass).
+        {:error, :revoked}
 
       {:error, :not_found} ->
         resolve_from_local_identity(workspace_id)
