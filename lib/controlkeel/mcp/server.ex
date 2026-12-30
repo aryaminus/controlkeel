@@ -3,6 +3,8 @@ defmodule ControlKeel.MCP.Server do
 
   use GenServer
 
+  require Logger
+
   alias ControlKeel.MCP.Protocol
   alias ControlKeel.Mcp.StdioAuthorization
 
@@ -43,17 +45,14 @@ defmodule ControlKeel.MCP.Server do
       {:reply, Protocol.handle_request(request, stdio_opts()), state}
     rescue
       e ->
-        require Logger
         Logger.error("MCP dispatch failed: #{Exception.message(e)}")
         {:reply, {:error, "Internal server error"}, state}
     catch
       :exit, e ->
-        require Logger
         Logger.error("MCP dispatch exited: #{inspect(e)}")
         {:reply, {:error, "Internal server error"}, state}
 
       :throw, e ->
-        require Logger
         Logger.error("MCP dispatch threw: #{inspect(e)}")
         {:reply, {:error, "Internal server error"}, state}
     end

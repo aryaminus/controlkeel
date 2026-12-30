@@ -2,9 +2,7 @@
 ##
 ## Scheduler flags — reduce idle CPU burn and battery drain on developer machines.
 ## These are safe for both local MCP server use and cloud deployment.
-
-# Match online schedulers to logical CPU count (default; explicit for clarity).
-+S <%= :erlang.system_info(:logical_processors_available) %>:<%= :erlang.system_info(:logical_processors_available) %>
+## Online schedulers automatically default to the runtime host's available CPUs.
 
 # Disable scheduler busy-wait. Default BEAM spins at 100% on idle schedulers,
 # which drains battery on laptops even when the MCP server is idle between calls.

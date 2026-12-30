@@ -10,7 +10,7 @@
 #     all your team's laptops, not just the receiver's own identity
 #   - Audit export, compliance templates, NHI lifecycle,
 #     hosted MCP gateway, behavioral baselining — every Phase 1–6 surface
-#   - Org-scoped /cloud/projects dashboard for your team
+#   - Org-scoped overview and workspace governance UI for your team
 #
 # Quickstart:
 #   cp deploy/fly.self-host.toml fly.toml
@@ -18,9 +18,7 @@
 #   fly launch --no-deploy --copy-config --name <your-app>     # CHANGE
 #   fly postgres create --name <your-app>-db
 #   fly postgres attach <your-app>-db
-#   fly secrets set \
-#     SECRET_KEY_BASE="$(mix phx.gen.secret)" \
-#     AUDIT_EXPORT_SIGNING_KEY="$(openssl rand -hex 32)"
+#   fly secrets set SECRET_KEY_BASE="$(mix phx.gen.secret)"
 #   fly certs create <your-host>                                # CHANGE
 #   fly deploy
 #
@@ -44,8 +42,10 @@ kill_timeout = "10s"
   strategy = "rolling"
 
 [env]
-  CONTROLKEEL_RUNTIME_MODE = "cloud"
+  CONTROLKEEL_RUNTIME_MODE = "self_hosted"
+  CK_MCP_MODE = "0"
   PHX_SERVER = "true"
+  CONTROLKEEL_FLY_PROXY_CLIENT_IP = "true"
   PHX_HOST = "govern.acme.com"       # CHANGE — public hostname for your instance
   PORT = "8080"
   POOL_SIZE = "10"

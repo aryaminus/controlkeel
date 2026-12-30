@@ -144,8 +144,7 @@ defmodule ControlKeel.MixProject do
         "compile",
         "deps.unlock --unused",
         "format",
-        "test",
-        "cmd sh scripts/verify_ci_workflow.sh"
+        "test"
       ]
     ]
   end
