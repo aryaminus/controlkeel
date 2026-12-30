@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.48 — 2026-12-30
+
+### What's changed
+
+- Merge pull request #391 from aryaminus/fix/ci-tailwind-tls-download
+- fix(ci): pre-fetch Tailwind binary via curl to avoid Erlang httpc TLS depth error
+
 ## v0.4.47 — 2026-12-30
 
 ### What's changed
