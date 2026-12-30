@@ -272,8 +272,8 @@ defmodule ControlKeelWeb.LiveAuth do
 
       if diff > timeout do
         socket
+        |> assign(:current_user, nil)
         |> put_flash(:info, "Session expired. Please sign in again.")
-        |> push_navigate(to: "/auth/login")
       else
         socket
       end

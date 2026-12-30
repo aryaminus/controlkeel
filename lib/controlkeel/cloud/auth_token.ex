@@ -177,12 +177,19 @@ defmodule ControlKeel.Cloud.AuthToken do
         {:error, :revoked}
 
       {:error, :not_found} ->
-        resolve_from_local_identity(workspace_id)
+        if ControlKeel.Runtime.Mode.current() == :cloud do
+          {:error, :unknown_workspace}
+        else
+          resolve_from_local_identity(workspace_id)
+        end
     end
   rescue
-    # Registry table may not exist in some test repos or older self-host
-    # builds. Fall back to the local identity in that case.
-    _ -> resolve_from_local_identity(workspace_id)
+    e in [DBConnection.OwnershipError, ArgumentError] ->
+      if ControlKeel.Runtime.Mode.current() == :cloud do
+        reraise e, __STACKTRACE__
+      else
+        resolve_from_local_identity(workspace_id)
+      end
   end
 
   defp resolve_from_local_identity(workspace_id) do

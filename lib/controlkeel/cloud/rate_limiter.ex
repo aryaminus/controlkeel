@@ -90,6 +90,10 @@ defmodule ControlKeel.Cloud.RateLimiter do
 
   # ── GenServer ──────────────────────────────────────────────────────
 
+  @max_buckets 10_000
+  @prune_interval_ms 60_000
+  @idle_ttl_ms 300_000
+
   @impl true
   def init(_opts) do
     # Idempotent: if the table already exists (e.g. an earlier test crashed
@@ -102,7 +106,27 @@ defmodule ControlKeel.Cloud.RateLimiter do
         :ok
     end
 
+    Process.send_after(self(), :prune_idle, @prune_interval_ms)
     {:ok, %{}}
+  end
+
+  @impl true
+  def handle_info(:prune_idle, state) do
+    prune_idle_buckets(System.monotonic_time(:millisecond))
+    Process.send_after(self(), :prune_idle, @prune_interval_ms)
+    {:noreply, state}
+  end
+
+  defp prune_idle_buckets(now_ms) do
+    if :ets.whereis(@table) != :undefined do
+      cutoff = now_ms - @idle_ttl_ms
+
+      :ets.select_delete(@table, [
+        {{:"$1", :"$2", :"$3"}, [{:<, :"$3", cutoff}], [true]}
+      ])
+    end
+
+    :ok
   end
 
   # ── Token-bucket math ──────────────────────────────────────────────
@@ -110,9 +134,17 @@ defmodule ControlKeel.Cloud.RateLimiter do
   defp do_hit(key, burst, refill, now_ms) do
     case :ets.lookup(@table, key) do
       [] ->
-        # First request from this workspace: hand out a burst-1 bucket.
-        :ets.insert(@table, {key, burst - 1, now_ms})
-        :ok
+        if :ets.info(@table, :size) >= @max_buckets do
+          prune_idle_buckets(now_ms)
+        end
+
+        if :ets.info(@table, :size) >= @max_buckets do
+          {:error, :rate_limited, 1}
+        else
+          # First request from this workspace: hand out a burst-1 bucket.
+          :ets.insert(@table, {key, burst - 1, now_ms})
+          :ok
+        end
 
       [{^key, tokens, last_ms}] ->
         elapsed_s = max(now_ms - last_ms, 0) / 1000

@@ -475,22 +475,28 @@ defmodule ControlKeel.Accounts do
     case Repo.get_by(Membership, invitation_token_hash: hash) do
       %Membership{status: "pending"} = membership ->
         with :ok <- ensure_invitation_fresh(membership) do
-          {:ok, {updated, org}} =
-            Repo.transaction(fn ->
-              updated_membership =
-                membership
-                |> Membership.changeset(%{invitation_token_hash: nil})
-                |> Repo.update!()
+          now = DateTime.utc_now() |> DateTime.truncate(:second)
 
-              {updated_membership, Repo.get(Org, membership.org_id)}
-            end)
+          {count, _} =
+            from(m in Membership,
+              where:
+                m.id == ^membership.id and
+                  m.invitation_token_hash == ^hash and
+                  m.status == "pending" and
+                  (is_nil(m.expires_at) or m.expires_at > ^now)
+            )
+            |> Repo.update_all(set: [invitation_token_hash: nil, updated_at: now])
 
-          {:ok,
-           %{
-             membership: updated,
-             org: org,
-             mission_workspace_id: membership.mission_workspace_id
-           }}
+          if count == 1 do
+            {:ok,
+             %{
+               membership: %{membership | invitation_token_hash: nil},
+               org: Repo.get(Org, membership.org_id),
+               mission_workspace_id: membership.mission_workspace_id
+             }}
+          else
+            {:error, :invalid_token}
+          end
         end
 
       %Membership{status: "active"} ->
@@ -505,7 +511,8 @@ defmodule ControlKeel.Accounts do
   Accept an invitation by presenting the raw token.
 
   On success the membership flips from `pending` to `active`, the hash is
-  cleared, and `accepted_at` is stamped.
+  cleared, and `accepted_at` is stamped atomically via a conditional update so
+  a concurrent revocation or double-accept cannot race past it.
   """
   @spec accept_invitation(String.t(), integer()) ::
           {:ok, Membership.t()}
@@ -519,13 +526,30 @@ defmodule ControlKeel.Accounts do
 
       %Membership{user_id: ^user_id, status: "pending"} = membership ->
         with :ok <- ensure_invitation_fresh(membership) do
-          membership
-          |> Membership.changeset(%{
-            status: "active",
-            invitation_token_hash: nil,
-            accepted_at: DateTime.utc_now() |> DateTime.truncate(:second)
-          })
-          |> Repo.update()
+          now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+          {count, _} =
+            from(m in Membership,
+              where:
+                m.id == ^membership.id and
+                  m.invitation_token_hash == ^hash and
+                  m.status == "pending" and
+                  (is_nil(m.expires_at) or m.expires_at > ^now)
+            )
+            |> Repo.update_all(
+              set: [
+                status: "active",
+                invitation_token_hash: nil,
+                accepted_at: now,
+                updated_at: now
+              ]
+            )
+
+          if count == 1 do
+            {:ok, Repo.get!(Membership, membership.id)}
+          else
+            {:error, :invalid_token}
+          end
         end
 
       %Membership{status: "active"} ->
@@ -1473,7 +1497,7 @@ defmodule ControlKeel.Accounts do
         if tool_name in tools, do: {:error, {:policy, :tool_in_workspace_denylist}}, else: :ok
 
       _ ->
-        :ok
+        {:error, {:policy, :invalid_workspace_tool_policy}}
     end
   end
 

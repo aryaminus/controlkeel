@@ -30,7 +30,8 @@ defmodule ControlKeelWeb.Plugs.CloudWorkspaceKeyAuth do
          {:ok, %{workspace_id: ws_id}} <- AuthToken.verify(token),
          {:ok, key} <- KeyRegistry.fetch_status(ws_id),
          %{mission_workspace_id: db_id} <- key,
-         true <- is_integer(db_id) do
+         true <- is_integer(db_id),
+         :ok <- check_org_active(db_id) do
       org_id = key.org_id || workspace_org_id(db_id)
 
       conn
@@ -38,6 +39,12 @@ defmodule ControlKeelWeb.Plugs.CloudWorkspaceKeyAuth do
       |> assign(:db_workspace_id, db_id)
       |> assign(:db_workspace_org_id, org_id)
     else
+      {:error, :org_suspended} ->
+        conn
+        |> put_status(:forbidden)
+        |> Phoenix.Controller.json(%{error: "org_suspended"})
+        |> halt()
+
       {:error, :revoked} ->
         conn
         |> put_status(:unauthorized)
@@ -55,6 +62,15 @@ defmodule ControlKeelWeb.Plugs.CloudWorkspaceKeyAuth do
         |> put_status(:unauthorized)
         |> Phoenix.Controller.json(%{error: "unauthorized"})
         |> halt()
+    end
+  end
+
+  defp check_org_active(db_id) do
+    if ControlKeel.Runtime.Mode.current() != :local and
+         ControlKeel.Accounts.workspace_org_suspended?(db_id) do
+      {:error, :org_suspended}
+    else
+      :ok
     end
   end
 
