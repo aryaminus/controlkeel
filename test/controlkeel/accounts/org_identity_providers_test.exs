@@ -115,6 +115,35 @@ defmodule ControlKeel.Accounts.OrgIdentityProvidersTest do
 
       assert {:error, :not_found} = OrgIdentityProviders.fetch_for_org(org.slug, "gone")
     end
+
+    test "suspended orgs cannot authenticate via fetch_for_org", %{org: org} do
+      {:ok, _provider} = OrgIdentityProviders.upsert(org.id, attrs("okta"))
+      assert {:ok, _} = OrgIdentityProviders.fetch_for_org(org.slug, "okta")
+
+      org
+      |> Ecto.Changeset.change(status: "disabled")
+      |> Repo.update!()
+
+      assert {:error, :not_found} = OrgIdentityProviders.fetch_for_org(org.slug, "okta")
+    end
+
+    test "updating without client_secret preserves encrypted secret and ignores injected ciphertext",
+         %{org: org} do
+      {:ok, created} = OrgIdentityProviders.upsert(org.id, attrs("keep-secret"))
+
+      {:ok, updated} =
+        OrgIdentityProviders.upsert(org.id, %{
+          "slug" => "keep-secret",
+          "name" => "Renamed IdP",
+          "issuer" => created.issuer,
+          "client_id" => created.client_id,
+          "client_secret_encrypted" => "attacker-injected"
+        })
+
+      assert updated.name == "Renamed IdP"
+      assert updated.client_secret_encrypted == created.client_secret_encrypted
+      assert {:ok, "super-secret-value"} = OrgIdentityProviders.client_secret(updated)
+    end
   end
 
   describe "domain restriction" do

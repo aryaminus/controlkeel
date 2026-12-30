@@ -472,6 +472,10 @@ defmodule ControlKeelWeb.ApiControllerTest do
     end
 
     test "installs github governance scaffolding", %{conn: conn} do
+      token = "api-controller-gov-test-token"
+      Application.put_env(:controlkeel, :api_token, token)
+      on_exit(fn -> Application.delete_env(:controlkeel, :api_token) end)
+
       tmp_dir =
         Path.join(
           System.tmp_dir!(),
@@ -483,7 +487,11 @@ defmodule ControlKeelWeb.ApiControllerTest do
 
       on_exit(fn -> File.rm_rf!(tmp_dir) end)
 
-      conn = post(conn, ~p"/api/v1/governance/install/github", %{project_root: tmp_dir})
+      conn =
+        conn
+        |> put_req_header("authorization", "Bearer " <> token)
+        |> post(~p"/api/v1/governance/install/github", %{project_root: tmp_dir})
+
       body = json_response(conn, 200)
 
       assert body["install"]["provider"] == "github"
@@ -498,6 +506,13 @@ defmodule ControlKeelWeb.ApiControllerTest do
   end
 
   describe "agent execution API" do
+    setup do
+      token = "api-controller-agent-exec-test-token"
+      Application.put_env(:controlkeel, :api_token, token)
+      on_exit(fn -> Application.delete_env(:controlkeel, :api_token) end)
+      {:ok, conn: put_req_header(build_conn(), "authorization", "Bearer " <> token)}
+    end
+
     test "lists bidirectional agent execution metadata", %{conn: conn} do
       conn = get(conn, ~p"/api/v1/agents")
       body = json_response(conn, 200)
@@ -1610,6 +1625,13 @@ defmodule ControlKeelWeb.ApiControllerTest do
   end
 
   describe "provider and bootstrap endpoints" do
+    setup do
+      token = "api-controller-provider-test-token"
+      Application.put_env(:controlkeel, :api_token, token)
+      on_exit(fn -> Application.delete_env(:controlkeel, :api_token) end)
+      {:ok, conn: put_req_header(build_conn(), "authorization", "Bearer " <> token)}
+    end
+
     test "GET /api/v1/providers/status reports heuristic fallback by default", %{conn: conn} do
       tmp_dir = provider_tmp_dir("provider-status")
       home_dir = Path.join(tmp_dir, "home")

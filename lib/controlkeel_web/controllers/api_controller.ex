@@ -322,9 +322,8 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   def run_task(conn, %{"id" => id} = params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
-
-    with {:ok, task_id} <- parse_integer_param(id),
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         {:ok, task_id} <- parse_integer_param(id),
          :ok <- authorize_task_access(conn, task_id, "tasks:execute"),
          {:ok, result} <-
            Execution.run_task(task_id,
@@ -334,6 +333,9 @@ defmodule ControlKeelWeb.ApiController do
            ) do
       json(conn, %{run: result})
     else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+
       {:error, {:policy_blocked, reason}} ->
         conn |> put_status(:forbidden) |> json(%{error: "policy_blocked", message: reason})
 
@@ -352,9 +354,8 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   def run_session(conn, %{"id" => id} = params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
-
-    with {:ok, session_id} <- parse_integer_param(id),
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         {:ok, session_id} <- parse_integer_param(id),
          :ok <- authorize_session_access(conn, session_id, "tasks:execute"),
          {:ok, result} <-
            Execution.run_session(session_id,
@@ -364,6 +365,9 @@ defmodule ControlKeelWeb.ApiController do
            ) do
       json(conn, %{run: result})
     else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+
       {:error, :invalid_id} ->
         conn
         |> put_status(:unprocessable_entity)
@@ -1382,31 +1386,42 @@ defmodule ControlKeelWeb.ApiController do
   # ─── Providers and Bootstrap ────────────────────────────────────────────────
 
   def list_providers(conn, params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
-    status = ProviderBroker.status(project_root)
+    with {:ok, project_root} <- authorized_project_root(conn, params) do
+      status = ProviderBroker.status(project_root)
 
-    json(conn, %{
-      project_root: status["project_root"],
-      selected_source: status["selected_source"],
-      selected_provider: status["selected_provider"],
-      profiles: status["profiles"],
-      attached_agents: status["attached_agents"]
-    })
+      json(conn, %{
+        project_root: status["project_root"],
+        selected_source: status["selected_source"],
+        selected_provider: status["selected_provider"],
+        profiles: status["profiles"],
+        attached_agents: status["attached_agents"]
+      })
+    else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+    end
   end
 
   def provider_status(conn, params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
-    json(conn, %{status: ProviderBroker.status(project_root)})
+    with {:ok, project_root} <- authorized_project_root(conn, params) do
+      json(conn, %{status: ProviderBroker.status(project_root)})
+    else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+    end
   end
 
   def set_default_provider(conn, params) do
     source = Map.get(params, "source")
     scope = Map.get(params, "scope", "user")
-    project_root = Map.get(params, "project_root", File.cwd!())
 
-    case ProviderBroker.set_default_source(source, scope: scope, project_root: project_root) do
-      {:ok, _config} ->
-        json(conn, %{status: ProviderBroker.status(project_root)})
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         {:ok, _config} <-
+           ProviderBroker.set_default_source(source, scope: scope, project_root: project_root) do
+      json(conn, %{status: ProviderBroker.status(project_root)})
+    else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
 
       {:error, reason} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
@@ -1438,10 +1453,10 @@ defmodule ControlKeelWeb.ApiController do
   # ─── Repo Governance ────────────────────────────────────────────────────────
 
   def review_diff(conn, params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
     session_id = Arguments.parse_integer(Map.get(params, "session_id"))
 
-    with {:ok, base_ref} <- require_param(params, "base"),
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         {:ok, base_ref} <- require_param(params, "base"),
          {:ok, head_ref} <- require_param(params, "head"),
          :ok <- maybe_authorize_review(conn, session_id),
          {:ok, review} <-
@@ -1454,6 +1469,9 @@ defmodule ControlKeelWeb.ApiController do
            ) do
       json(conn, %{review: review})
     else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 
@@ -1466,21 +1484,23 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   def review_pr(conn, params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
     session_id = Arguments.parse_integer(Map.get(params, "session_id"))
 
-    governance_opts = [
-      session_id: session_id,
-      domain_pack: Map.get(params, "domain_pack"),
-      project_root: project_root,
-      dependency_review: Map.get(params, "dependency_review"),
-      github: Map.get(params, "github")
-    ]
-
-    with :ok <- maybe_authorize_review(conn, session_id),
-         {:ok, review} <- review_pr_request(params, governance_opts) do
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         :ok <- maybe_authorize_review(conn, session_id),
+         {:ok, review} <-
+           review_pr_request(params,
+             session_id: session_id,
+             domain_pack: Map.get(params, "domain_pack"),
+             project_root: project_root,
+             dependency_review: Map.get(params, "dependency_review"),
+             github: Map.get(params, "github")
+           ) do
       json(conn, %{review: review})
     else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 
@@ -1528,11 +1548,12 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   def install_github_governance(conn, params) do
-    project_root = Map.get(params, "project_root", File.cwd!())
-
-    case Governance.install_github_scaffolding(project_root) do
-      {:ok, install} ->
-        json(conn, %{install: install})
+    with {:ok, project_root} <- authorized_project_root(conn, params),
+         {:ok, install} <- Governance.install_github_scaffolding(project_root) do
+      json(conn, %{install: install})
+    else
+      {:error, :project_root_not_authorized} ->
+        conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
 
       {:error, message} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: message})

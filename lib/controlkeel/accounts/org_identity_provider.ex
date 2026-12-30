@@ -42,13 +42,11 @@ defmodule ControlKeel.Accounts.OrgIdentityProvider do
   def changeset(provider, attrs) do
     provider
     |> cast(attrs, [
-      :org_id,
       :kind,
       :slug,
       :name,
       :issuer,
       :client_id,
-      :client_secret_encrypted,
       :scopes,
       :status,
       :allowed_domains
@@ -97,5 +95,5 @@ defmodule ControlKeel.Accounts.OrgIdentityProvider do
     String.trim(domain) in domains
   end
 
-  def domain_allowed?(_provider, _email), do: true
+  def domain_allowed?(_provider, _email), do: false
 end
