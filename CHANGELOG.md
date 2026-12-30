@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.47 — 2026-12-30
+
+### What's changed
+
+- Merge pull request #390 from aryaminus/chore/remove-global-disable-user
+- Merge pull request #389 from aryaminus/fix/oidc-hardening-and-api-project-root
+- fix(oidc): use ClientIp.from_conn/1 for rate limiting and 302 redirect on throttle
+- chore(accounts): remove system-wide disable_user/enable_user primitives (#328)
+- fix(security): harden tenant OIDC flow and enforce authorized_project_root across /api/v1
+
 ## v0.4.46 — 2026-12-30
 
 ### What's changed
