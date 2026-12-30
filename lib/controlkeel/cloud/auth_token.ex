@@ -183,6 +183,13 @@ defmodule ControlKeel.Cloud.AuthToken do
           resolve_from_local_identity(workspace_id)
         end
     end
+  rescue
+    e in [DBConnection.OwnershipError, ArgumentError] ->
+      if ControlKeel.Runtime.Mode.current() == :cloud do
+        reraise e, __STACKTRACE__
+      else
+        resolve_from_local_identity(workspace_id)
+      end
   end
 
   defp resolve_from_local_identity(workspace_id) do
