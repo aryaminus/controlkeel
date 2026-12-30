@@ -23,8 +23,8 @@
   }
 ] %>
 <% nav_items =
-     nav_groups
-     |> Enum.flat_map(& &1.items) %>
+  nav_groups
+  |> Enum.flat_map(& &1.items) %>
 <% current_page = Enum.find(nav_items, &(&1.to == @conn.request_path)) %>
 <div class="h-screen flex overflow-hidden">
   <aside

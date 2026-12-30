@@ -240,18 +240,6 @@ defmodule ControlKeel.Accounts.DeviceAuth do
 
   def consume(_auth), do: {:error, :invalid_state}
 
-  @doc "Remove expired device sessions (housekeeping)."
-  def purge_expired do
-    now = now()
-
-    {count, _} =
-      DeviceAuthorization
-      |> where([d], d.expires_at < ^now)
-      |> Repo.delete_all()
-
-    {count, nil}
-  end
-
   # ── Helpers ──────────────────────────────────────────────────────────────
 
   # Strip formatting so a user can type "BCDF-GHJK" or "bcdf ghjk".

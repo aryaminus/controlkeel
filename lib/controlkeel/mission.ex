@@ -101,7 +101,6 @@ defmodule ControlKeel.Mission do
   def delete_session(%Session{} = session), do: Repo.delete(session)
 
   def list_workspaces, do: Repo.all(Workspace)
-  def get_workspace!(id), do: Repo.get!(Workspace, id)
 
   def list_workspaces_for_org(org_id),
     do: Repo.all(from w in Workspace, where: w.org_id == ^org_id)
@@ -122,14 +121,6 @@ defmodule ControlKeel.Mission do
 
   def list_sessions_for_workspace(workspace_id),
     do: Repo.all(from s in Session, where: s.workspace_id == ^workspace_id)
-
-  def list_sessions_for_workspaces(workspace_ids) when is_list(workspace_ids),
-    do:
-      Repo.all(
-        from s in Session,
-          where: s.workspace_id in ^workspace_ids,
-          order_by: [desc: s.inserted_at]
-      )
 
   @doc """
   All sessions across the organization's workspaces, newest first, with the
@@ -324,8 +315,6 @@ defmodule ControlKeel.Mission do
 
   # Task Checkpoint functions
   def get_task_checkpoint(id), do: Repo.get(TaskCheckpoint, id)
-
-  def get_task_checkpoint!(id), do: Repo.get!(TaskCheckpoint, id)
 
   def list_task_checkpoints(session_id) do
     TaskCheckpoint
@@ -592,15 +581,6 @@ defmodule ControlKeel.Mission do
   def get_finding(id), do: Repo.get(Finding, id)
   def get_finding!(id), do: Repo.get!(Finding, id)
 
-  def get_finding_with_context(id) do
-    Finding
-    |> Repo.get(id)
-    |> case do
-      nil -> nil
-      finding -> Repo.preload(finding, session: :workspace)
-    end
-  end
-
   def create_finding(attrs) do
     attrs = stamp_finding_decision_metadata(attrs)
 
@@ -712,7 +692,6 @@ defmodule ControlKeel.Mission do
   end
 
   def get_proof_bundle(id), do: Repo.get(ProofBundle, id)
-  def get_proof_bundle!(id), do: Repo.get!(ProofBundle, id)
 
   def get_proof_bundle_with_context(id) do
     ProofBundle
@@ -1134,28 +1113,6 @@ defmodule ControlKeel.Mission do
     Platform.ensure_session_graph(session_id)
   end
 
-  @doc """
-  Short UI copy for the expected human gate given persisted finding severity/category.
-  """
-  def finding_human_gate_hint(%Finding{} = finding) do
-    case {finding.severity, finding.category} do
-      {"critical", _} ->
-        "Human review required before any production or high-impact action."
-
-      {"high", "security"} ->
-        "Review and approve before merge or release."
-
-      {"high", _} ->
-        "Review recommended before marking this work complete."
-
-      {"medium", _} ->
-        "Medium risk: review when convenient; fixes may be suggested automatically."
-
-      {_, _} ->
-        "Low severity: governance still records the outcome."
-    end
-  end
-
   def create_launch(%{"execution_brief" => %ExecutionBrief{} = brief} = attrs) do
     attrs
     |> Map.delete("execution_brief")
@@ -1260,14 +1217,6 @@ defmodule ControlKeel.Mission do
       "maintainer_scope" => count_by_metadata(cases, "maintainer_scope"),
       "exploitability_status" => count_by_metadata(cases, "exploitability_status")
     }
-  end
-
-  def list_finding_categories do
-    Finding
-    |> group_by([f], f.category)
-    |> order_by([f], asc: f.category)
-    |> select([f], f.category)
-    |> Repo.all()
   end
 
   def browse_findings(opts \\ %{}) do

@@ -159,7 +159,6 @@ defmodule ControlKeelWeb.OrgSessionsLiveTest do
     # (status no longer active) is treated like any non-member.
     test "a revoked member loses access to the org's sessions", %{
       org: org,
-      owner: owner,
       ws_a: ws_a
     } do
       create_session(ws_a, "Alpha one")

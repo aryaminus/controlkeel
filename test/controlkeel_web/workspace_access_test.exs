@@ -21,7 +21,7 @@ defmodule ControlKeelWeb.WorkspaceAccessTest do
     {:ok, org} =
       Accounts.create_org(%{name: "Acme", slug: "acme-#{System.unique_integer([:positive])}"})
 
-    {:ok, other_org} =
+    {:ok, _other_org} =
       Accounts.create_org(%{name: "Other", slug: "other-#{System.unique_integer([:positive])}"})
 
     {:ok, admin} =

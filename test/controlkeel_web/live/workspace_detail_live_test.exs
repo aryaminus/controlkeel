@@ -52,8 +52,8 @@ defmodule ControlKeelWeb.WorkspaceDetailLiveTest do
       {:ok, org} = Accounts.create_org(%{name: "Wslocal", slug: "wslocal"})
       ws = create_workspace(%{name: "Core", slug: "core", industry: "web", org_id: org.id})
 
-      s1 = create_session!(ws.id, %{title: "First session"})
-      s2 = create_session!(ws.id, %{title: "Second session"})
+      create_session!(ws.id, %{title: "First session"})
+      create_session!(ws.id, %{title: "Second session"})
 
       {:ok, _view, html} = live(build_conn(), ~p"/#{org.slug}/workspaces/#{ws.slug}")
 

@@ -36,16 +36,6 @@ defmodule ControlKeel.Memory.Store do
     Application.get_env(:controlkeel, :memory_retrieval_strategy, :single_vector)
   end
 
-  def retrieval_strategy_label do
-    case retrieval_strategy() do
-      :single_vector -> "single_vector"
-      :bm25 -> "bm25"
-      :hybrid_bm25_vector -> "hybrid_bm25_vector"
-      :late_interaction -> "late_interaction"
-      :late_interaction_rerank -> "late_interaction_rerank"
-    end
-  end
-
   def supported_retrieval_strategies, do: @supported_retrieval_strategies
 
   def top_k do
