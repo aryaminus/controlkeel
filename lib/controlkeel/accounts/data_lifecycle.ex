@@ -30,10 +30,12 @@ defmodule ControlKeel.Accounts.DataLifecycle do
   ## Pseudonymization
 
   Erased identities become a stable, non-reversible marker
-  (`"erased-user-<hash>"`) derived from the id and a per-deployment salt. It is
-  *not* reversible to an email, but it is stable, so an auditor can still tell
-  that two audit rows belong to the same erased actor — which is what makes an
-  audit trail useful after erasure.
+  (`"erased-user-<hash>"`) derived from the id and a per-deployment salt
+  (`ControlKeelWeb.Endpoint.config(:secret_key_base)`). It is *not* reversible
+  to an email, but it is stable, so an auditor can still tell that two audit
+  rows belong to the same erased actor — which is what makes an audit trail
+  useful after erasure. Note: rotating `secret_key_base` changes the derived
+  marker for future erasures without affecting already-erased rows.
 
   ## Deliberate non-goals
 
@@ -98,7 +100,7 @@ defmodule ControlKeel.Accounts.DataLifecycle do
              created_at: user.inserted_at
            },
            memberships: memberships,
-           audit_trail: user_audit_rows(user.id),
+           audit_trail: user_audit_rows(user),
            exported_at: DateTime.utc_now()
          }}
     end
@@ -283,15 +285,25 @@ defmodule ControlKeel.Accounts.DataLifecycle do
   end
 
   defp anonymize_nhi_events(user, marker) do
-    # NHI rows store an unconstrained `actor` string holding an identity.
+    # Exact-match the user's known actor forms rather than `LIKE '%email%'` so
+    # substring-overlapping emails (e.g. `al@co.com` vs `pal@co.com`) are never
+    # clobbered.
+    actors = nhi_actor_matches(user.email)
+
     {n, _} =
       Repo.update_all(
-        from(e in NhiAuditEvent, where: like(e.actor, ^"%#{user.email}%")),
+        from(e in NhiAuditEvent, where: e.actor in ^actors),
         set: [actor: marker]
       )
 
     n
   end
+
+  defp nhi_actor_matches(email) when is_binary(email) and email != "" do
+    [email, "web:" <> email, "api:" <> email]
+  end
+
+  defp nhi_actor_matches(_), do: []
 
   defp revoke_credentials(user) do
     # Matches the trusted `created_by_user_id` column set server-side by
@@ -306,7 +318,7 @@ defmodule ControlKeel.Accounts.DataLifecycle do
     n
   end
 
-  defp user_audit_rows(user_id) do
+  defp user_audit_rows(%User{id: user_id, email: email}) do
     review =
       ReviewAuditEvent
       |> where([e], e.actor_user_id == ^user_id or e.target_user_id == ^user_id)
@@ -319,7 +331,15 @@ defmodule ControlKeel.Accounts.DataLifecycle do
       |> Repo.all()
       |> Enum.map(&Map.take(&1, [:id, :event_type, :new_status, :recorded_at]))
 
-    %{review_events: review, finding_events: findings}
+    nhi_actors = nhi_actor_matches(email)
+
+    nhi =
+      NhiAuditEvent
+      |> where([e], e.actor in ^nhi_actors)
+      |> Repo.all()
+      |> Enum.map(&Map.take(&1, [:id, :event_type, :actor, :inserted_at]))
+
+    %{review_events: review, finding_events: findings, nhi_events: nhi}
   end
 
   # Stable but non-reversible. Derived from the id with a per-deployment salt so
@@ -348,7 +368,13 @@ defmodule ControlKeel.Accounts.DataLifecycle do
   end
 
   defp deployment_salt do
-    ControlKeelWeb.Endpoint.config(:secret_key_base) || "controlkeel"
+    case ControlKeelWeb.Endpoint.config(:secret_key_base) do
+      salt when is_binary(salt) and byte_size(salt) > 0 ->
+        salt
+
+      _ ->
+        raise "ControlKeelWeb.Endpoint :secret_key_base is not configured; cannot derive erasure pseudonymization salt"
+    end
   end
 
   # ── Post-commit eviction ────────────────────────────────────────────────
@@ -367,10 +393,10 @@ defmodule ControlKeel.Accounts.DataLifecycle do
   Erase an organization and everything beneath it, on behalf of `actor_id`.
 
   Cascade is handled by the schema's `on_delete: :delete_all` foreign keys
-  (workspaces → sessions → findings/proofs/memory). Audit rows that survive
-  because they reference users rather than orgs are left intact with their
-  org references nulled - the audit *record* of what happened to the tenant is
-  itself compliance evidence.
+  (workspaces → sessions → findings/proofs/memory, as well as
+  `review_audit_events` attached to deleted reviews and `org_identity_providers`
+  attached to the org). Non-cascading audit rows that reference users rather
+  than deleted org resources remain intact with org references nulled.
 
   Enrolled cloud keys (`workspace_keys`) and hosted MCP tool-call records
   (`cloud_mcp_tool_calls`) are purged explicitly (issue #335 B4): their
@@ -440,7 +466,7 @@ defmodule ControlKeel.Accounts.DataLifecycle do
             {workspaces_deleted, _} =
               Repo.delete_all(from(w in Workspace, where: w.org_id == ^org.id))
 
-            providers =
+            {providers_deleted, _} =
               Repo.delete_all(from(p in OrgIdentityProvider, where: p.org_id == ^org.id))
 
             Repo.delete!(org)
@@ -457,7 +483,7 @@ defmodule ControlKeel.Accounts.DataLifecycle do
               workspaces: workspaces_deleted,
               workspace_keys_deleted: keys_deleted,
               cloud_mcp_tool_calls_deleted: tool_calls_deleted,
-              identity_providers_deleted: providers,
+              identity_providers_deleted: providers_deleted,
               memberships_affected: length(affected_memberships),
               affected_memberships: affected_memberships
             }

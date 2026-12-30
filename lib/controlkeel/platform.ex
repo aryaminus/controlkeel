@@ -1308,7 +1308,7 @@ defmodule ControlKeel.Platform do
     end)
   end
 
-  defp pop_expiry_opts(_other), do: {%{}, %{}}
+  defp pop_expiry_opts(other), do: {%{}, other}
 
   defp sign_payload(body, secret) do
     :crypto.mac(:hmac, :sha256, secret, body) |> Base.encode16(case: :lower)

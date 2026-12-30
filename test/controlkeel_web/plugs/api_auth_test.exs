@@ -126,4 +126,32 @@ defmodule ControlKeelWeb.Plugs.ApiAuthTest do
     refute conn.halted
     assert conn.assigns.api_auth == %{type: :local}
   end
+
+  describe "org suspension enforcement on service accounts" do
+    for mode <- ["cloud", "self_hosted"] do
+      test "#{mode} returns 403 org_suspended when the service account's org is suspended" do
+        System.put_env("CONTROLKEEL_RUNTIME_MODE", unquote(mode))
+
+        slug = "susp-org-#{String.replace(unquote(mode), "_", "-")}"
+        {:ok, org} = ControlKeel.Accounts.create_org(%{name: "SuspOrg", slug: slug})
+
+        ws = ControlKeel.MissionFixtures.workspace_fixture(%{org_id: org.id})
+
+        {:ok, %{token: token}} =
+          ControlKeel.Platform.create_service_account(ws.id, %{"name" => "ci-bot"})
+
+        # Active org succeeds
+        ok_conn = conn_with_bearer(token) |> ApiAuth.call([])
+        refute ok_conn.halted
+        assert ok_conn.assigns.api_auth.type == :service_account
+
+        # Disable/suspend org -> 403 org_suspended
+        {:ok, _} = ControlKeel.Accounts.update_org(org, %{status: "disabled"})
+        denied_conn = conn_with_bearer(token) |> ApiAuth.call([])
+        assert denied_conn.halted
+        assert denied_conn.status == 403
+        assert Jason.decode!(denied_conn.resp_body) == %{"error" => "org_suspended"}
+      end
+    end
+  end
 end

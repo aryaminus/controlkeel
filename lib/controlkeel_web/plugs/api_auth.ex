@@ -1,6 +1,7 @@
 defmodule ControlKeelWeb.Plugs.ApiAuth do
   @moduledoc false
 
+  alias ControlKeel.Accounts
   alias ControlKeel.Platform
   alias ControlKeel.Runtime.Mode
 
@@ -40,10 +41,15 @@ defmodule ControlKeelWeb.Plugs.ApiAuth do
           true ->
             case Platform.authenticate_service_account(provided) do
               {:ok, service_account} ->
-                assign(conn, :api_auth, %{
-                  type: :service_account,
-                  service_account: service_account
-                })
+                if Mode.current() != :local and
+                     Accounts.workspace_org_suspended?(service_account.workspace_id) do
+                  forbidden_org_suspended(conn)
+                else
+                  assign(conn, :api_auth, %{
+                    type: :service_account,
+                    service_account: service_account
+                  })
+                end
 
               {:error, :unauthorized} ->
                 unauthorized(conn)
@@ -86,6 +92,13 @@ defmodule ControlKeelWeb.Plugs.ApiAuth do
     conn
     |> put_status(:forbidden)
     |> Phoenix.Controller.json(%{error: "forbidden_nonlocal_peer"})
+    |> halt()
+  end
+
+  defp forbidden_org_suspended(conn) do
+    conn
+    |> put_status(:forbidden)
+    |> Phoenix.Controller.json(%{error: "org_suspended"})
     |> halt()
   end
 end
