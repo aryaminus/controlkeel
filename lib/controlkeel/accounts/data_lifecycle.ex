@@ -211,13 +211,15 @@ defmodule ControlKeel.Accounts.DataLifecycle do
     end)
   end
 
-  # Orgs where `user_id` currently holds an active owner membership, in
-  # membership-id order (a stable lock order for the check below).
+  # Orgs where `user_id` currently holds an active owner membership, ordered by
+  # `org_id` so concurrent co-owner erases lock orgs in a deterministic global
+  # order (preventing AB-BA deadlocks on Postgres).
   defp owner_org_ids(user_id) do
     Membership
     |> where([m], m.user_id == ^user_id and m.role == "owner" and m.status == "active")
-    |> order_by([m], asc: m.id)
+    |> order_by([m], asc: m.org_id)
     |> select([m], m.org_id)
+    |> distinct(true)
     |> Repo.all()
   end
 
@@ -455,6 +457,15 @@ defmodule ControlKeel.Accounts.DataLifecycle do
             # so the org/workspace deletes would strand these rows instead of
             # erasing them. Purge this org's rows explicitly, scoped to the
             # org and its workspaces so another tenant's data is untouched.
+            revoked_keys =
+              Repo.all(
+                from(k in Key,
+                  where:
+                    (k.org_id == ^org.id or k.mission_workspace_id in ^ws_ids) and
+                      is_nil(k.revoked_at)
+                )
+              )
+
             {keys_deleted, _} =
               Repo.delete_all(
                 from(k in Key, where: k.org_id == ^org.id or k.mission_workspace_id in ^ws_ids)
@@ -485,13 +496,22 @@ defmodule ControlKeel.Accounts.DataLifecycle do
               cloud_mcp_tool_calls_deleted: tool_calls_deleted,
               identity_providers_deleted: providers_deleted,
               memberships_affected: length(affected_memberships),
-              affected_memberships: affected_memberships
+              affected_memberships: affected_memberships,
+              revoked_keys: revoked_keys
             }
           end)
 
         case stats do
           {:ok, result} ->
             Enum.each(result.affected_memberships, &Accounts.broadcast_membership_removed/1)
+
+            Enum.each(result.revoked_keys, fn key ->
+              Phoenix.PubSub.broadcast(
+                ControlKeel.PubSub,
+                ControlKeel.Cloud.Workspace.KeyRegistry.workspace_key_topic(key.workspace_id),
+                {:workspace_key_revoked, key}
+              )
+            end)
 
             {:ok, result}
 

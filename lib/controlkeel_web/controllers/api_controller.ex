@@ -518,66 +518,82 @@ defmodule ControlKeelWeb.ApiController do
   # ─── Benchmarks ───────────────────────────────────────────────────────────────
 
   def list_benchmarks(conn, params) do
-    domain_pack = Map.get(params, "domain_pack")
-    opts = benchmark_filter_opts(domain_pack)
-    suites = Benchmark.list_suites(opts)
-    runs = Benchmark.list_recent_runs(opts)
-    summary = Benchmark.benchmark_summary(opts)
+    with {:ok, ws_scope} <- benchmark_workspace_scope(conn) do
+      domain_pack = Map.get(params, "domain_pack")
+      opts = benchmark_filter_opts(domain_pack) ++ ws_scope
+      suites = Benchmark.list_suites(opts)
+      runs = Benchmark.list_recent_runs(opts)
+      summary = Benchmark.benchmark_summary(opts)
 
-    summary =
-      Map.update(summary, :latest_run, nil, fn
-        nil -> nil
-        run -> benchmark_run_summary(run)
-      end)
+      summary =
+        Map.update(summary, :latest_run, nil, fn
+          nil -> nil
+          run -> benchmark_run_summary(run)
+        end)
 
-    json(conn, %{
-      selected_domain_pack: domain_pack,
-      summary: summary,
-      suites: Enum.map(suites, &benchmark_suite_summary/1),
-      runs: Enum.map(runs, &benchmark_run_summary/1)
-    })
+      json(conn, %{
+        selected_domain_pack: domain_pack,
+        summary: summary,
+        suites: Enum.map(suites, &benchmark_suite_summary/1),
+        runs: Enum.map(runs, &benchmark_run_summary/1)
+      })
+    else
+      {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    end
   end
 
   def create_benchmark_run(conn, params) do
-    attrs =
-      Map.take(params, ~w(suite subjects baseline_subject scenario_slugs domain_pack))
+    with {:ok, ws_scope} <- benchmark_workspace_scope(conn) do
+      attrs =
+        params
+        |> Map.take(~w(suite subjects baseline_subject scenario_slugs domain_pack))
+        |> maybe_put_benchmark_workspace(ws_scope)
 
-    case Benchmark.run_suite(attrs) do
-      {:ok, run} ->
-        conn
-        |> put_status(:created)
-        |> json(%{run: benchmark_run_detail(run)})
+      case Benchmark.run_suite(attrs) do
+        {:ok, run} ->
+          conn
+          |> put_status(:created)
+          |> json(%{run: benchmark_run_detail(run)})
 
-      {:error, :suite_not_found} ->
-        conn |> put_status(:not_found) |> json(%{error: "benchmark suite not found"})
+        {:error, :suite_not_found} ->
+          conn |> put_status(:not_found) |> json(%{error: "benchmark suite not found"})
 
-      {:error, :no_scenarios} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{error: "no benchmark scenarios matched the current filters"})
+        {:error, :no_scenarios} ->
+          conn
+          |> put_status(:unprocessable_entity)
+          |> json(%{error: "no benchmark scenarios matched the current filters"})
 
-      {:error, reason} ->
-        conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
+        {:error, reason} ->
+          conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
+      end
+    else
+      {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     end
   end
 
   def get_benchmark_run(conn, %{"id" => id}) do
-    case Benchmark.get_run(id) do
-      nil ->
+    case fetch_authorized_benchmark_run(conn, id) do
+      {:ok, run} ->
+        json(conn, %{run: benchmark_run_detail(run)})
+
+      {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
 
-      run ->
-        json(conn, %{run: benchmark_run_detail(run)})
+      {:error, :forbidden} ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     end
   end
 
   def compare_benchmark_run(conn, %{"id" => id}) do
-    case Benchmark.compare_run(id) do
-      {:ok, comparison} ->
-        json(conn, %{comparison: comparison})
-
+    with {:ok, _run} <- fetch_authorized_benchmark_run(conn, id),
+         {:ok, comparison} <- Benchmark.compare_run(id) do
+      json(conn, %{comparison: comparison})
+    else
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
+
+      {:error, :forbidden} ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
     end
   end
 
@@ -585,6 +601,7 @@ defmodule ControlKeelWeb.ApiController do
     attrs = Map.take(params, ~w(scenario_slug content path kind duration_ms metadata))
 
     with {:ok, run_id} <- parse_integer_param(id),
+         {:ok, _run} <- fetch_authorized_benchmark_run(conn, run_id),
          {:ok, run} <- Benchmark.import_result(run_id, subject, attrs) do
       json(conn, %{run: benchmark_run_detail(run)})
     else
@@ -604,14 +621,9 @@ defmodule ControlKeelWeb.ApiController do
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
 
-      # This clause is intentionally kept even though the type checker flags it as
-      # "redundant": Benchmark.import_result can return {:error, %Ecto.Changeset{}}
-      # (and other non-atom reasons) because Repo.update failures from its internal
-      # update/recalculate steps pass through its with/else unhandled. The checker
-      # does not model Ecto changeset error returns, so it wrongly assumes only the
-      # atom errors above are possible. Without this clause a validation failure on
-      # the public import endpoint would surface as a 500 CaseClauseError instead of
-      # this 422. Do not remove it.
+      {:error, :forbidden} ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
       {:error, reason} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
     end
@@ -620,18 +632,12 @@ defmodule ControlKeelWeb.ApiController do
   def export_benchmark_run(conn, %{"id" => id} = params) do
     format = Map.get(params, "format", "json")
 
-    # `--format openeval` (aryaminus/controlkeel#121) is CLI-only for now:
-    # this endpoint group has no workspace scoping yet (#142), and wiring the
-    # flag here is deliberately deferred until that lands rather than
-    # shipping tests now that would need redoing once it's scoped. Reject
-    # explicitly instead of silently emitting the bundle over an unscoped
-    # HTTP endpoint.
     if format in ["openeval", :openeval] do
       conn
       |> put_status(:not_implemented)
       |> json(%{
         error:
-          "format=openeval is not available on this endpoint yet (tracked in #142); " <>
+          "format=openeval is not available on this endpoint yet; " <>
             "use `controlkeel benchmark export <run-id> --format openeval` instead"
       })
     else
@@ -641,6 +647,7 @@ defmodule ControlKeelWeb.ApiController do
 
   defp do_export_benchmark_run(conn, id, format) do
     with {:ok, run_id} <- parse_integer_param(id),
+         {:ok, _run} <- fetch_authorized_benchmark_run(conn, run_id),
          {:ok, output} <- Benchmark.export_run(run_id, format) do
       case format do
         "csv" ->
@@ -662,10 +669,47 @@ defmodule ControlKeelWeb.ApiController do
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
 
+      {:error, :forbidden} ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
       {:error, :unknown_format} ->
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{error: "unknown export format: #{inspect(format)}"})
+    end
+  end
+
+  defp benchmark_workspace_scope(conn) do
+    if ControlKeel.Runtime.Mode.current() == :local do
+      {:ok, []}
+    else
+      case current_workspace_id(conn) do
+        ws_id when is_integer(ws_id) -> {:ok, [workspace_ids: [ws_id]]}
+        _ -> {:error, :forbidden}
+      end
+    end
+  end
+
+  defp maybe_put_benchmark_workspace(attrs, workspace_ids: [ws_id]),
+    do: Map.put(attrs, "workspace_id", ws_id)
+
+  defp maybe_put_benchmark_workspace(attrs, _), do: attrs
+
+  defp fetch_authorized_benchmark_run(conn, id) do
+    case Benchmark.get_run(id) do
+      nil ->
+        {:error, :not_found}
+
+      run ->
+        if ControlKeel.Runtime.Mode.current() == :local do
+          {:ok, run}
+        else
+          case current_workspace_id(conn) do
+            ws_id when is_integer(ws_id) and run.workspace_id == ws_id -> {:ok, run}
+            ws_id when is_integer(ws_id) -> {:error, :not_found}
+            _ -> {:error, :forbidden}
+          end
+        end
     end
   end
 

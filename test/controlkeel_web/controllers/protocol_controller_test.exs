@@ -230,7 +230,7 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
       assert Enum.any?(tools, &(&1["name"] == "ck_validate"))
       assert Enum.any?(tools, &(&1["name"] == "ck_delegate"))
       assert Enum.any?(tools, &(&1["name"] == "ck_regression_result"))
-      assert Enum.any?(tools, &(&1["name"] == "ck_fs_ls"))
+      refute Enum.any?(tools, &(&1["name"] in ~w(ck_fs_ls ck_fs_read ck_fs_find ck_fs_grep)))
     end
 
     test "returns 403 when the token lacks the tool scope", %{conn: conn} do

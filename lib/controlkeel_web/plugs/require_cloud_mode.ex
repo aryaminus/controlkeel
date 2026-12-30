@@ -49,6 +49,8 @@ defmodule ControlKeelWeb.Plugs.RequireCloudMode do
     Mode.current() == :local and
       (String.starts_with?(conn.request_path, @auth_prefix) or
          String.starts_with?(conn.request_path, @invitations_prefix) or
-         String.starts_with?(conn.request_path, @me_prefix))
+         String.starts_with?(conn.request_path, @me_prefix) or
+         conn.request_path == "/device" or
+         String.starts_with?(conn.request_path, "/device/"))
   end
 end

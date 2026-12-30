@@ -21,10 +21,6 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     "ck_failure_clusters" => ["mcp:access", "context:read"],
     "ck_tool_health" => ["mcp:access", "context:read"],
     "ck_skill_evolution" => ["mcp:access", "context:read"],
-    "ck_fs_ls" => ["mcp:access", "context:read"],
-    "ck_fs_read" => ["mcp:access", "context:read"],
-    "ck_fs_find" => ["mcp:access", "context:read"],
-    "ck_fs_grep" => ["mcp:access", "context:read"],
     "ck_validate" => ["mcp:access", "validate:run"],
     "ck_finding" => ["mcp:access", "finding:write"],
     "ck_review_submit" => ["mcp:access", "review:write"],
@@ -102,8 +98,16 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
   # workspace the authorization boundary it is supposed to be.
   defp require_workspace(auth_context) do
     case workspace_id_from_auth(auth_context) do
-      id when is_integer(id) -> {:ok, id}
-      _ -> {:error, {:policy, :workspace_unresolved}}
+      id when is_integer(id) ->
+        if ControlKeel.Runtime.Mode.current() != :local and
+             Accounts.workspace_org_suspended?(id) do
+          {:error, {:policy, :org_suspended}}
+        else
+          {:ok, id}
+        end
+
+      _ ->
+        {:error, {:policy, :workspace_unresolved}}
     end
   end
 

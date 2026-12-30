@@ -52,8 +52,7 @@ defmodule ControlKeelWeb.CloudWorkspaceController do
     with {:ok, verified} <- Enrollment.verify(params),
          :ok <- ensure_fingerprint_unused(verified),
          :ok <- ensure_workspace_enrollable(verified),
-         {:ok, invite} <- resolve_invite(verified.invite_token),
-         {:ok, key, status} <- enroll(verified, invite) do
+         {:ok, key, status} <- enroll_with_invite_transaction(verified) do
       conn
       |> put_status(status)
       |> json(summary(key))
@@ -92,6 +91,20 @@ defmodule ControlKeelWeb.CloudWorkspaceController do
         conn
         |> put_status(:unprocessable_entity)
         |> json(%{error: "persistence_failed", details: format_changeset(cs)})
+    end
+  end
+
+  defp enroll_with_invite_transaction(verified) do
+    case Repo.transaction(fn ->
+           with {:ok, invite} <- resolve_invite(verified.invite_token),
+                {:ok, key, status} <- enroll(verified, invite) do
+             {key, status}
+           else
+             {:error, reason} -> Repo.rollback(reason)
+           end
+         end) do
+      {:ok, {key, status}} -> {:ok, key, status}
+      {:error, reason} -> {:error, reason}
     end
   end
 
