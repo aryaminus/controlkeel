@@ -326,6 +326,56 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistryTest do
     end
   end
 
+  describe "revocation status, key-mismatch guard, and binding preservation (#349 B1/B2/B3)" do
+    test "fetch_status/1 distinguishes :revoked from :not_found" do
+      attrs = sample_key()
+      assert {:error, :not_found} = KeyRegistry.fetch_status(attrs.workspace_id)
+
+      {:ok, _} = KeyRegistry.enroll(attrs)
+      assert {:ok, _} = KeyRegistry.fetch_status(attrs.workspace_id)
+
+      {:ok, _} = KeyRegistry.revoke(attrs.workspace_id)
+      assert {:error, :revoked} = KeyRegistry.fetch_status(attrs.workspace_id)
+    end
+
+    test "rejects replacing a live workspace's key with a different fingerprint" do
+      first = sample_key(%{name: "laptop"})
+      {:ok, _} = KeyRegistry.enroll(first)
+
+      attacker = sample_key(%{workspace_id: first.workspace_id, name: "hijack"})
+      assert {:error, :key_mismatch} = KeyRegistry.enroll(attacker)
+
+      {:ok, stored} = KeyRegistry.fetch(first.workspace_id)
+      assert stored.fingerprint == first.fingerprint
+    end
+
+    test "preserves org_id, mission_workspace_id, and name on same-key re-enrollment when omitted" do
+      org = insert_org()
+      ws = insert_workspace(org)
+
+      attrs =
+        sample_key(%{
+          name: "laptop",
+          org_id: org.id,
+          mission_workspace_id: ws.id
+        })
+
+      {:ok, _} = KeyRegistry.enroll(attrs)
+
+      {:ok, refreshed} =
+        KeyRegistry.enroll(%{
+          attrs
+          | name: nil,
+            org_id: nil,
+            mission_workspace_id: nil
+        })
+
+      assert refreshed.name == "laptop"
+      assert refreshed.org_id == org.id
+      assert refreshed.mission_workspace_id == ws.id
+    end
+  end
+
   defp insert_workspace(org) do
     n = Integer.to_string(System.unique_integer([:positive]))
     slug = "ws-#{n}"

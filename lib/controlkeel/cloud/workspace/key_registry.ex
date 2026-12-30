@@ -60,7 +60,7 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistry do
   encoding choices.
   """
   @spec enroll(enrollment()) ::
-          {:ok, %Key{}} | {:error, Ecto.Changeset.t() | :revoked}
+          {:ok, %Key{}} | {:error, Ecto.Changeset.t() | :revoked | :key_mismatch}
   def enroll(%{workspace_id: ws} = attrs) when is_binary(ws) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
     base = Map.put(attrs, :last_seen_at, now)
@@ -72,10 +72,20 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistry do
         |> Repo.insert()
 
       %Key{revoked_at: nil} = existing ->
-        # Re-registration of a live key only refreshes the material.
-        existing
-        |> Key.changeset(base)
-        |> Repo.update()
+        if existing.fingerprint != Map.get(attrs, :fingerprint) do
+          {:error, :key_mismatch}
+        else
+          # Re-registration of a live key refreshes timestamps and any explicitly
+          # provided metadata without wiping existing org/workspace bindings when
+          # optional fields are omitted (nil).
+          refresh_attrs =
+            base
+            |> drop_nil_keys([:name, :org_id, :mission_workspace_id])
+
+          existing
+          |> Key.changeset(refresh_attrs)
+          |> Repo.update()
+        end
 
       %Key{revoked_at: %DateTime{}} ->
         # A revoked registration stays revoked. Previously this branch cleared
@@ -88,6 +98,12 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistry do
     end
   end
 
+  defp drop_nil_keys(map, keys) do
+    Enum.reduce(keys, map, fn key, acc ->
+      if is_nil(Map.get(acc, key)), do: Map.delete(acc, key), else: acc
+    end)
+  end
+
   @doc """
   Look up the active registration for `workspace_id`.
 
@@ -96,10 +112,22 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistry do
   """
   @spec fetch(String.t()) :: {:ok, %Key{}} | {:error, :not_found}
   def fetch(workspace_id) when is_binary(workspace_id) do
+    case fetch_status(workspace_id) do
+      {:ok, key} -> {:ok, key}
+      {:error, _} -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Look up the registration for `workspace_id`, distinguishing revoked rows
+  (`{:error, :revoked}`) from unknown workspaces (`{:error, :not_found}`).
+  """
+  @spec fetch_status(String.t()) :: {:ok, %Key{}} | {:error, :revoked | :not_found}
+  def fetch_status(workspace_id) when is_binary(workspace_id) do
     case Repo.get_by(Key, workspace_id: workspace_id) do
       nil -> {:error, :not_found}
       %Key{revoked_at: nil} = key -> {:ok, key}
-      %Key{} -> {:error, :not_found}
+      %Key{} -> {:error, :revoked}
     end
   end
 

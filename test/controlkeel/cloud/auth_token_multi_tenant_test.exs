@@ -105,7 +105,7 @@ defmodule ControlKeel.Cloud.AuthTokenMultiTenantTest do
       {:ok, _} = KeyRegistry.revoke(remote.workspace_id)
 
       {:ok, token} = AuthToken.sign(remote)
-      assert {:error, :unknown_workspace} = AuthToken.verify(token)
+      assert {:error, :revoked} = AuthToken.verify(token)
     end
   end
 end

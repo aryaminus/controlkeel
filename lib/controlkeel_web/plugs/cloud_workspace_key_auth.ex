@@ -28,7 +28,7 @@ defmodule ControlKeelWeb.Plugs.CloudWorkspaceKeyAuth do
     with [bearer] <- get_req_header(conn, "authorization"),
          "Bearer " <> token <- bearer,
          {:ok, %{workspace_id: ws_id}} <- AuthToken.verify(token),
-         {:ok, key} <- KeyRegistry.fetch(ws_id),
+         {:ok, key} <- KeyRegistry.fetch_status(ws_id),
          %{mission_workspace_id: db_id} <- key,
          true <- is_integer(db_id) do
       org_id = key.org_id || workspace_org_id(db_id)
@@ -38,6 +38,12 @@ defmodule ControlKeelWeb.Plugs.CloudWorkspaceKeyAuth do
       |> assign(:db_workspace_id, db_id)
       |> assign(:db_workspace_org_id, org_id)
     else
+      {:error, :revoked} ->
+        conn
+        |> put_status(:unauthorized)
+        |> Phoenix.Controller.json(%{error: "workspace_registration_revoked"})
+        |> halt()
+
       {:error, :not_found} ->
         conn
         |> put_status(:not_found)
