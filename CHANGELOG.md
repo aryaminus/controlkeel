@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.50 — 2026-12-30
+
+### What's changed
+
+- chore(surfaces): add canonical scope registry, MCP tool classification, glossary, and API doc drift test (#394)
+- fix(project): enforce project isolation for session list, home dir, and marker-less init (#392)
+
 ## v0.4.49 — 2026-12-30
 
 ### What's changed
