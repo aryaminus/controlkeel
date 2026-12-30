@@ -122,9 +122,13 @@ defmodule ControlKeel.RuntimeConformanceTest do
       hosted_names = ProtocolInterop.hosted_tool_names()
 
       for tool <-
-            ~w(ck_context ck_validate ck_finding ck_review_submit ck_review_status ck_review_feedback ck_budget ck_route ck_delegate) do
+            ~w(ck_context ck_validate ck_finding ck_review_submit ck_review_status ck_budget ck_route ck_delegate) do
         assert tool in hosted_names
       end
+
+      # Human-only boundary (#147): agent service-account credentials on hosted
+      # MCP/A2A must not be able to approve or deny human reviews.
+      refute "ck_review_feedback" in hosted_names
     end
   end
 end

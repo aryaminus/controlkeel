@@ -25,7 +25,6 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     "ck_finding" => ["mcp:access", "finding:write"],
     "ck_review_submit" => ["mcp:access", "review:write"],
     "ck_review_status" => ["mcp:access", "review:read"],
-    "ck_review_feedback" => ["mcp:access", "review:respond"],
     "ck_regression_result" => ["mcp:access", "regression:write"],
     "ck_memory_search" => ["mcp:access", "memory:read"],
     "ck_memory_record" => ["mcp:access", "memory:write"],
@@ -44,7 +43,6 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     ck_finding
     ck_review_submit
     ck_review_status
-    ck_review_feedback
     ck_budget
     ck_route
     ck_delegate
@@ -449,15 +447,6 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
       "name" => "Review status",
       "description" => "Check review status, notes, and browser link for the current task.",
       "tags" => ["review", "status"]
-    }
-  end
-
-  defp a2a_skill("ck_review_feedback") do
-    %{
-      "id" => "ck_review_feedback",
-      "name" => "Review feedback",
-      "description" => "Approve or deny a submitted review and return actionable feedback.",
-      "tags" => ["review", "approval"]
     }
   end
 

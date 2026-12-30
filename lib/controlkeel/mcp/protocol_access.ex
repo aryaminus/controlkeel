@@ -83,7 +83,8 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
         "workspace_id" => service_account.workspace_id,
         "scopes" => scopes,
         "aud" => resource.audience,
-        "resource" => resource.id
+        "resource" => resource.id,
+        "sa_ver" => token_version(service_account)
       }
 
       {:ok, Phoenix.Token.sign(Endpoint, @token_salt, claims), resource}
@@ -210,12 +211,13 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
 
   defp parse_client_id(_other), do: {:error, :unauthorized}
 
-  defp verify_active_service_account(%{"service_account_id" => id}) when is_integer(id) do
+  defp verify_active_service_account(%{"service_account_id" => id} = claims)
+       when is_integer(id) do
     case Platform.get_service_account(id) do
       %ServiceAccount{} = account ->
-        # Re-checked on every request, so this is where a service account
-        # expiry actually cuts off outstanding access tokens.
-        if ServiceAccount.usable?(account) do
+        # Re-checked on every request, so both service account expiry and
+        # token rotation immediately cut off outstanding OAuth access tokens.
+        if ServiceAccount.usable?(account) and token_version_matches?(claims, account) do
           {:ok, account}
         else
           {:error, :unauthorized}
@@ -227,6 +229,22 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
   end
 
   defp verify_active_service_account(_claims), do: {:error, :unauthorized}
+
+  defp token_version(%ServiceAccount{token_hash: hash}) when is_binary(hash) do
+    :crypto.hash(:sha256, hash) |> Base.url_encode64(padding: false)
+  end
+
+  defp token_version(_), do: ""
+
+  defp token_version_matches?(%{"sa_ver" => claimed}, %ServiceAccount{} = account)
+       when is_binary(claimed) do
+    expected = token_version(account)
+    byte_size(claimed) == byte_size(expected) and Plug.Crypto.secure_compare(claimed, expected)
+  end
+
+  defp token_version_matches?(claims, _account) do
+    not Map.has_key?(claims, "sa_ver")
+  end
 
   defp verify_audience(%{"aud" => audience}, %{audience: audience}), do: :ok
   defp verify_audience(_claims, _resource), do: {:error, :unauthorized}

@@ -188,6 +188,14 @@ defmodule ControlKeel.Platform do
         with {:ok, expires_at} <- requested_expiry(opts),
              {:ok, updated} <-
                account |> ServiceAccount.changeset(%{expires_at: expires_at}) |> Repo.update() do
+          record_nhi_event(updated.id, "expiry_updated",
+            actor: Keyword.get(opts, :actor),
+            metadata: %{
+              "name" => updated.name,
+              "expires_at" => expires_at && DateTime.to_iso8601(expires_at)
+            }
+          )
+
           {:ok, updated}
         end
     end
@@ -198,17 +206,30 @@ defmodule ControlKeel.Platform do
   `status` untouched. The token stops authenticating on the next request; the
   row stays visible for audit and can be revived by extending the expiry.
   """
-  @spec expire_service_account(integer()) ::
+  @spec expire_service_account(integer(), keyword()) ::
           {:ok, ServiceAccount.t()} | {:error, :not_found | Ecto.Changeset.t()}
-  def expire_service_account(id) when is_integer(id) do
+  def expire_service_account(id, opts \\ []) when is_integer(id) do
     case Repo.get(ServiceAccount, id) do
       nil ->
         {:error, :not_found}
 
       account ->
-        account
-        |> ServiceAccount.changeset(%{expires_at: now()})
-        |> Repo.update()
+        expired_at = now()
+
+        with {:ok, updated} <-
+               account
+               |> ServiceAccount.changeset(%{expires_at: expired_at})
+               |> Repo.update() do
+          record_nhi_event(updated.id, "expired",
+            actor: Keyword.get(opts, :actor),
+            metadata: %{
+              "name" => updated.name,
+              "expires_at" => DateTime.to_iso8601(expired_at)
+            }
+          )
+
+          {:ok, updated}
+        end
     end
   end
 
