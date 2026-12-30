@@ -72,7 +72,7 @@ defmodule ControlKeel.Agent.Router do
     },
     "antigravity" => %{
       name: "Antigravity",
-      capabilities: [:repo_edit, :file_write, :bash],
+      capabilities: [:repo_edit, :file_write, :bash, :mcp, :skills],
       cost_tier: :low,
       security_tier: :medium,
       swe_bench_score: 0.44,
