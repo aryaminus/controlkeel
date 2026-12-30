@@ -385,6 +385,70 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
       refute by_name["forever"].expired
       assert by_name["forever"].expires_at == nil
     end
+
+    test "rotating a service account immediately invalidates prior OAuth access tokens" do
+      workspace = workspace_fixture()
+
+      {:ok, %{service_account: account}} =
+        Platform.create_service_account(workspace.id, %{
+          "name" => "oauth-rotatable",
+          "scopes" => ["mcp:access", "context:read"]
+        })
+
+      {:ok, old_access_token, _resource} =
+        ControlKeel.Mcp.ProtocolAccess.issue_access_token(
+          account,
+          ["mcp:access", "context:read"],
+          "mcp"
+        )
+
+      assert {:ok, _verified} =
+               ControlKeel.Mcp.ProtocolAccess.verify_access_token(old_access_token, "mcp", [
+                 "mcp:access"
+               ])
+
+      {:ok, %{service_account: rotated}} = Platform.rotate_service_account(account.id)
+
+      assert {:error, :unauthorized} =
+               ControlKeel.Mcp.ProtocolAccess.verify_access_token(old_access_token, "mcp", [
+                 "mcp:access"
+               ])
+
+      {:ok, new_access_token, _resource} =
+        ControlKeel.Mcp.ProtocolAccess.issue_access_token(
+          rotated,
+          ["mcp:access", "context:read"],
+          "mcp"
+        )
+
+      assert {:ok, _verified} =
+               ControlKeel.Mcp.ProtocolAccess.verify_access_token(new_access_token, "mcp", [
+                 "mcp:access"
+               ])
+    end
+
+    test "update_service_account_expiry and expire_service_account record NHI audit events" do
+      workspace = workspace_fixture()
+
+      {:ok, %{service_account: account}} =
+        Platform.create_service_account(workspace.id, %{"name" => "audited-expiry"})
+
+      {:ok, _} =
+        Platform.update_service_account_expiry(account.id,
+          expires_in_days: 14,
+          actor: "admin@example.com"
+        )
+
+      {:ok, _} = Platform.expire_service_account(account.id, actor: "admin@example.com")
+
+      event_types =
+        account.id
+        |> Platform.list_nhi_audit_events()
+        |> Enum.map(& &1.event_type)
+
+      assert "expiry_updated" in event_types
+      assert "expired" in event_types
+    end
   end
 
   # Expiry keys are not schema fields, so Ecto keeps their changeset errors

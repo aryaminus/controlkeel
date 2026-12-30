@@ -14,7 +14,7 @@ defmodule ControlKeel.Platform.NhiAuditEvent do
 
   alias ControlKeel.Platform.ServiceAccount
 
-  @event_types ~w(provisioned token_rotated deprovisioned last_used_updated)
+  @event_types ~w(provisioned token_rotated deprovisioned last_used_updated expiry_updated expired)
 
   schema "nhi_audit_events" do
     field :event_type, :string
