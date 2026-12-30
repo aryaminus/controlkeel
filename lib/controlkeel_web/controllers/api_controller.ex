@@ -1173,18 +1173,28 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   defp api_audit_actor(conn) do
-    case get_in(conn.assigns, [:current_user, :email]) do
-      email when is_binary(email) and email != "" ->
-        email
+    actor =
+      case get_in(conn.assigns, [:current_user, :email]) do
+        email when is_binary(email) and email != "" ->
+          email
 
-      _ ->
-        case conn.assigns[:api_auth] do
-          %{type: :service_account, service_account: %{id: id, name: name}} -> "sa:#{id}/#{name}"
-          %{type: :bootstrap} -> "bootstrap"
-          %{type: :local} -> "local"
-          _ -> nil
-        end
-    end
+        _ ->
+          case conn.assigns[:api_auth] do
+            %{type: :service_account, service_account: %{id: id, name: name}} ->
+              "sa:#{id}/#{name}"
+
+            %{type: :bootstrap} ->
+              "bootstrap"
+
+            %{type: :local} ->
+              "local"
+
+            _ ->
+              nil
+          end
+      end
+
+    if is_binary(actor), do: String.slice(actor, 0, 255), else: nil
   end
 
   def list_nhi_audit_events(conn, %{"id" => id}) do

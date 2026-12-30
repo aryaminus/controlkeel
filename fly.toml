@@ -59,6 +59,8 @@ kill_timeout = "10s"
     grace_period = "10s"
     method = "get"
     path = "/"
+    [http_service.checks.headers]
+      X-Forwarded-Proto = "https"
 
 [[vm]]
   size = "shared-cpu-2x"

@@ -10,7 +10,7 @@ services:
   app:
     build: .
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     environment:
       PHX_SERVER: "true"
       CK_MCP_MODE: "0"

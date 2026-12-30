@@ -392,10 +392,16 @@ defmodule ControlKeel.MCP.Protocol do
                   groups
 
                 :error ->
-                  if adaptive_mode && project_root do
-                    adaptive_tool_groups(project_root)
-                  else
-                    env_tool_groups() || :all
+                  case env_tool_groups() do
+                    nil ->
+                      if adaptive_mode && project_root do
+                        adaptive_tool_groups(project_root)
+                      else
+                        :all
+                      end
+
+                    override ->
+                      override
                   end
               end
 
@@ -2707,11 +2713,17 @@ defmodule ControlKeel.MCP.Protocol do
   end
 
   # Determines active tool groups from env var or Application config.
-  # Priority: CK_TOOL_GROUPS env var > config :controlkeel, :mcp, tool_groups: > :all
-  # Example env var: CK_TOOL_GROUPS=core,governance
+  # Priority: CK_TOOL_GROUPS / CK_MCP_TOOL_GROUPS env var > config :controlkeel, :mcp, tool_groups: > nil
+  # Example env var: CK_TOOL_GROUPS=core,governance (or CK_MCP_TOOL_GROUPS=all)
   # Example config:  config :controlkeel, :mcp, tool_groups: ["core", "governance"]
   defp env_tool_groups do
-    case System.get_env("CK_TOOL_GROUPS") do
+    raw =
+      case System.get_env("CK_TOOL_GROUPS") do
+        v when is_binary(v) and v != "" -> v
+        _ -> System.get_env("CK_MCP_TOOL_GROUPS")
+      end
+
+    case raw do
       v when is_binary(v) and v != "" ->
         groups =
           v
@@ -2719,7 +2731,11 @@ defmodule ControlKeel.MCP.Protocol do
           |> Enum.map(&String.trim/1)
           |> Enum.reject(&(&1 == ""))
 
-        if groups == [], do: app_config_tool_groups(), else: groups
+        cond do
+          groups == [] -> app_config_tool_groups()
+          Enum.any?(groups, &(String.downcase(&1) == "all")) -> :all
+          true -> groups
+        end
 
       _ ->
         app_config_tool_groups()

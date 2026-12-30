@@ -71,7 +71,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-RUN chown nobody /app
+RUN mkdir -p /data && chown nobody:root /app /data
 ENV MIX_ENV=prod
 
 COPY --from=build --chown=nobody:root /app/_build/prod/rel/controlkeel ./

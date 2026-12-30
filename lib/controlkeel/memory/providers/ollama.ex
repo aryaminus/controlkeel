@@ -5,17 +5,34 @@ defmodule ControlKeel.Memory.Providers.Ollama do
 
   def embed(text, opts \\ []) when is_binary(text) do
     base_url =
-      opts[:base_url] ||
+      fetch_opt(opts, :base_url, "base_url") ||
         System.get_env("CONTROLKEEL_OLLAMA_BASE_URL") ||
         System.get_env("OLLAMA_HOST") ||
         "http://127.0.0.1:11434"
 
-    model = opts[:model] || System.get_env("CONTROLKEEL_EMBEDDINGS_MODEL") || @default_model
+    model =
+      fetch_opt(opts, :model, "model") ||
+        System.get_env("CONTROLKEEL_EMBEDDINGS_MODEL") ||
+        @default_model
 
     with {:ok, embedding} <- request_embedding(base_url, model, text) do
       {:ok, %{embedding: embedding, provider: "ollama", model: model}}
     end
   end
+
+  defp fetch_opt(opts, atom_key, string_key) when is_list(opts) do
+    Keyword.get(opts, atom_key) ||
+      case List.keyfind(opts, string_key, 0) do
+        {^string_key, value} -> value
+        nil -> nil
+      end
+  end
+
+  defp fetch_opt(opts, atom_key, string_key) when is_map(opts) do
+    Map.get(opts, atom_key) || Map.get(opts, string_key)
+  end
+
+  defp fetch_opt(_opts, _atom_key, _string_key), do: nil
 
   defp request_embedding(base_url, model, text) do
     endpoints = [

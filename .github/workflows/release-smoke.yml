@@ -39,7 +39,9 @@ jobs:
           path: |
             /usr/local/zig
             ~/.cache/burrito
+            ~/.cache/burrito_file_cache
             ~/Library/Caches/burrito
+            ~/Library/Caches/burrito_file_cache
             ~/.cache/zig
           key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
           restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
@@ -106,7 +108,9 @@ jobs:
           path: |
             /usr/local/zig
             ~/.cache/burrito
+            ~/.cache/burrito_file_cache
             ~/Library/Caches/burrito
+            ~/Library/Caches/burrito_file_cache
             ~/.cache/zig
           key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
           restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
@@ -164,7 +168,9 @@ jobs:
           path: |
             /usr/local/zig
             ~/.cache/burrito
+            ~/.cache/burrito_file_cache
             ~/Library/Caches/burrito
+            ~/Library/Caches/burrito_file_cache
             ~/.cache/zig
           key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
           restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
