@@ -12,9 +12,11 @@ services:
     ports:
       - "4000:4000"
     environment:
+      PHX_SERVER: "true"
+      CK_MCP_MODE: "0"
       PHX_HOST: ${PHX_HOST:-localhost}
       DATABASE_PATH: ${DATABASE_PATH:-/data/controlkeel.db}
-      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-dev-only-compose-secret-key-base-change-me}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:-dev-only-compose-secret-key-base-change-me-at-least-64-bytes-long-0000}
     volumes:
       - controlkeel-data:/data
     restart: unless-stopped
