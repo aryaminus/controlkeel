@@ -27,27 +27,37 @@ defmodule ControlKeel.Accounts.OrgIdentityProviders do
   @spec upsert(integer(), map()) :: {:ok, OrgIdentityProvider.t()} | {:error, term()}
   def upsert(org_id, attrs) when is_integer(org_id) do
     attrs = stringify(attrs)
+    raw_secret = Map.get(attrs, "client_secret")
+    changeset_attrs = Map.drop(attrs, ["client_secret", "client_secret_encrypted", "org_id"])
+    slug = Map.get(changeset_attrs, "slug")
 
-    with {:ok, secret} <- encrypt_secret(Map.get(attrs, "client_secret")) do
-      changeset_attrs =
-        attrs
-        |> Map.put("org_id", org_id)
-        |> Map.put("client_secret_encrypted", secret)
-        |> Map.delete("client_secret")
+    existing =
+      if is_binary(slug) and slug != "",
+        do: Repo.get_by(OrgIdentityProvider, org_id: org_id, slug: normalize_slug(slug)),
+        else: nil
 
-      case Repo.get_by(OrgIdentityProvider, org_id: org_id, slug: changeset_attrs["slug"]) do
+    with {:ok, encrypted_secret} <- resolve_encrypted_secret(existing, raw_secret) do
+      case existing do
         nil ->
-          %OrgIdentityProvider{}
+          %OrgIdentityProvider{org_id: org_id, client_secret_encrypted: encrypted_secret}
           |> OrgIdentityProvider.changeset(changeset_attrs)
           |> Repo.insert()
 
-        existing ->
-          existing
+        %OrgIdentityProvider{} = record ->
+          record
+          |> Ecto.Changeset.change(client_secret_encrypted: encrypted_secret)
           |> OrgIdentityProvider.changeset(changeset_attrs)
           |> Repo.update()
       end
     end
   end
+
+  defp resolve_encrypted_secret(%OrgIdentityProvider{client_secret_encrypted: existing}, secret)
+       when is_nil(secret) or secret == "" do
+    {:ok, existing}
+  end
+
+  defp resolve_encrypted_secret(_existing, secret), do: encrypt_secret(secret)
 
   @doc "List every provider for an org (newest first)."
   @spec list_for_org(integer()) :: [OrgIdentityProvider.t()]
@@ -70,8 +80,8 @@ defmodule ControlKeel.Accounts.OrgIdentityProviders do
       from provider in OrgIdentityProvider,
         join: org in assoc(provider, :org),
         where:
-          provider.status == "active" and provider.slug == ^provider_slug and
-            org.slug == ^org_slug
+          provider.status == "active" and org.status == "active" and
+            provider.slug == ^provider_slug and org.slug == ^org_slug
 
     case Repo.one(query) do
       %OrgIdentityProvider{} = provider -> {:ok, Repo.preload(provider, :org)}

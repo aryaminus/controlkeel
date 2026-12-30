@@ -90,8 +90,8 @@ defmodule ControlKeelWeb.APIHelpers do
   def authorized_project_root(conn, params) do
     supplied = Map.get(params, "project_root")
 
-    case conn.assigns[:api_auth] do
-      %{type: auth_type} when auth_type in [:bootstrap, :service_account] ->
+    case {Mode.current(), conn.assigns[:api_auth]} do
+      {:local, %{type: auth_type}} when auth_type in [:bootstrap, :service_account] ->
         {:ok, supplied || File.cwd!()}
 
       _ ->

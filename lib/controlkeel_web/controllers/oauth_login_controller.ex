@@ -138,7 +138,8 @@ defmodule ControlKeelWeb.OAuthLoginController do
 
   @doc "Phase 1 — redirect to a tenant's own OIDC provider"
   def oidc_request(conn, %{"org_slug" => org_slug, "provider_slug" => provider_slug}) do
-    with {:ok, provider} <- OrgIdentityProviders.fetch_for_org(org_slug, provider_slug),
+    with :ok <- check_oidc_rate_limit(conn),
+         {:ok, provider} <- OrgIdentityProviders.fetch_for_org(org_slug, provider_slug),
          {:ok, cfg} <- OrgIdentityProviders.assent_config(provider) do
       redirect_uri =
         Endpoint.url() <>
@@ -159,6 +160,12 @@ defmodule ControlKeelWeb.OAuthLoginController do
           |> redirect(to: ~p"/auth/login")
       end
     else
+      {:error, :rate_limited} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> put_flash(:error, "Too many sign-in attempts. Please wait a moment and try again.")
+        |> redirect(to: ~p"/auth/login")
+
       {:error, :undecryptable_secret} ->
         conn
         |> clear_oauth_session()
@@ -182,7 +189,8 @@ defmodule ControlKeelWeb.OAuthLoginController do
     session_org_slug = get_session(conn, :oidc_org_slug)
     session_provider_slug = get_session(conn, :oidc_provider_slug)
 
-    with true <-
+    with :ok <- check_oidc_rate_limit(conn),
+         true <-
            is_binary(session_org_slug) and session_org_slug == String.downcase(org_slug) and
              is_binary(session_provider_slug) and
              session_provider_slug == String.downcase(provider_slug),
@@ -199,13 +207,29 @@ defmodule ControlKeelWeb.OAuthLoginController do
            ),
          :ok <- check_domain(provider, email),
          {:ok, user, _created} <- Accounts.find_or_create_user(email, name) do
+      invitation_token = get_session(conn, :pending_invitation_token)
+
       conn
       |> clear_oauth_session()
+      |> delete_session(:pending_invitation_token)
       |> put_session(:current_user_id, user.id)
       |> put_session(:session_last_active, DateTime.utc_now() |> DateTime.to_iso8601())
       |> put_flash(:info, "Signed in with #{provider.name}.")
-      |> redirect(to: ~p"/")
+      |> redirect(
+        to:
+          if invitation_token do
+            ~p"/invitations/#{invitation_token}"
+          else
+            ~p"/"
+          end
+      )
     else
+      {:error, :rate_limited} ->
+        conn
+        |> put_status(:too_many_requests)
+        |> put_flash(:error, "Too many sign-in attempts. Please wait a moment and try again.")
+        |> redirect(to: ~p"/auth/login")
+
       {:error, :email_not_verified} ->
         conn
         |> clear_oauth_session()
@@ -235,6 +259,15 @@ defmodule ControlKeelWeb.OAuthLoginController do
         |> clear_oauth_session()
         |> put_flash(:error, "Authentication failed. Please try again.")
         |> redirect(to: ~p"/auth/login")
+    end
+  end
+
+  defp check_oidc_rate_limit(conn) do
+    ip = conn.remote_ip |> :inet.ntoa() |> to_string()
+
+    case ControlKeel.Cloud.RateLimiter.hit_key({:oidc_auth, ip}, burst: 20, refill_per_sec: 0.5) do
+      :ok -> :ok
+      {:error, :rate_limited, _retry_after} -> {:error, :rate_limited}
     end
   end
 
