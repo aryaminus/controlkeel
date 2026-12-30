@@ -86,15 +86,6 @@ defmodule ControlKeelWeb.ObservabilityCompareLive do
         </section>
       </div>
 
-      <%= if @comparison.recommendations != [] do %>
-        <section class="rounded-2xl border bg-card p-5 shadow-card space-y-3">
-          <.section_title>Recommendations</.section_title>
-          <%= for recommendation <- @comparison.recommendations do %>
-            <p class="text-sm leading-relaxed text-muted-foreground">{recommendation}</p>
-          <% end %>
-        </section>
-      <% end %>
-
       <div class="space-y-4">
         <.section_title>Group comparisons</.section_title>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">

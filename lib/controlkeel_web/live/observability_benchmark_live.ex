@@ -208,11 +208,6 @@ defmodule ControlKeelWeb.ObservabilityBenchmarkLive do
           </.button>
         </.benchmark_section_header>
 
-        <.benchmark_recommendations
-          id="observability-benchmark-drafts-recommendations"
-          recommendations={@drafts.recommendations}
-        />
-
         <section
           id="observability-benchmark-drafts-list"
           class="rounded-2xl border bg-card p-5 shadow-card space-y-4"
@@ -297,11 +292,6 @@ defmodule ControlKeelWeb.ObservabilityBenchmarkLive do
             {@scenarios.count} scenario(s)
           </span>
         </.benchmark_section_header>
-
-        <.benchmark_recommendations
-          id="observability-benchmark-scenarios-summary"
-          recommendations={@scenarios.recommendations}
-        />
 
         <section
           id="observability-benchmark-run-guidance"
@@ -488,11 +478,6 @@ defmodule ControlKeelWeb.ObservabilityBenchmarkLive do
             </p>
           </section>
         </div>
-
-        <.benchmark_recommendations
-          id="observability-regressions-recommendations"
-          recommendations={@regressions.recommendations}
-        />
 
         <section class="rounded-2xl border bg-card p-5 shadow-card space-y-4">
           <.section_title>Recent benchmark runs</.section_title>

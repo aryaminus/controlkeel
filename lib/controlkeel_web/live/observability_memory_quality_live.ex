@@ -107,15 +107,6 @@ defmodule ControlKeelWeb.ObservabilityMemoryQualityLive do
         </p>
       </section>
 
-      <%= if @quality.recommendations != [] do %>
-        <section class="rounded-2xl border bg-card p-5 shadow-card space-y-3">
-          <.section_title>Recommendations</.section_title>
-          <%= for recommendation <- @quality.recommendations do %>
-            <p class="text-sm leading-relaxed text-muted-foreground">{recommendation}</p>
-          <% end %>
-        </section>
-      <% end %>
-
       <section class="rounded-2xl border bg-card p-5 shadow-card space-y-4">
         <.section_title>Stale memory</.section_title>
         <%= if @quality.stale_candidates == [] do %>

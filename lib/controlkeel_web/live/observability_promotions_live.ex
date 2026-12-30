@@ -60,17 +60,6 @@ defmodule ControlKeelWeb.ObservabilityPromotionsLive do
         </p>
       </section>
 
-      <section class="rounded-2xl border bg-card p-5 shadow-card space-y-3">
-        <.section_title>Recommendations</.section_title>
-        <%= if @promotions.recommendations == [] do %>
-          <p class="text-sm text-muted-foreground">No promotion recommendations yet.</p>
-        <% else %>
-          <%= for recommendation <- @promotions.recommendations do %>
-            <p class="text-sm leading-relaxed text-muted-foreground">{recommendation}</p>
-          <% end %>
-        <% end %>
-      </section>
-
       <section class="rounded-2xl border bg-card p-5 shadow-card space-y-4">
         <.section_title>Candidates</.section_title>
         <%= if @promotions.candidates == [] do %>
