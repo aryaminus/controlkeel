@@ -847,19 +847,22 @@ defmodule ControlKeel.Mission do
     Session
     |> Repo.get(id)
     |> case do
-      nil ->
-        nil
-
-      session ->
-        Repo.preload(session,
-          workspace: :org,
-          tasks: from(t in Task, order_by: t.position),
-          task_edges: from(edge in ControlKeel.Platform.TaskEdge, order_by: edge.id),
-          findings: from(f in Finding, order_by: [desc: f.inserted_at]),
-          invocations: from(i in Invocation, order_by: [desc: i.inserted_at]),
-          reviews: from(r in Review, order_by: [desc: r.inserted_at, desc: r.id])
-        )
+      nil -> nil
+      session -> preload_session_contexts(session)
     end
+  end
+
+  defp preload_session_contexts([]), do: []
+
+  defp preload_session_contexts(sessions_or_session) do
+    Repo.preload(sessions_or_session,
+      workspace: :org,
+      tasks: from(t in Task, order_by: t.position),
+      task_edges: from(edge in ControlKeel.Platform.TaskEdge, order_by: edge.id),
+      findings: from(f in Finding, order_by: [desc: f.inserted_at]),
+      invocations: from(i in Invocation, order_by: [desc: i.inserted_at]),
+      reviews: from(r in Review, order_by: [desc: r.inserted_at, desc: r.id])
+    )
   end
 
   @doc """
@@ -885,20 +888,45 @@ defmodule ControlKeel.Mission do
 
       session ->
         tasks_limit = Keyword.get(opts, :tasks_limit, :all)
+        task_edges_limit = Keyword.get(opts, :task_edges_limit, :all)
         findings_limit = Keyword.get(opts, :findings_limit, :all)
         invocations_limit = Keyword.get(opts, :invocations_limit, :all)
         reviews_limit = Keyword.get(opts, :reviews_limit, :all)
 
-        Repo.preload(session,
-          workspace: :org,
-          tasks: build_limited_query(Task, :position, tasks_limit),
-          task_edges: from(edge in ControlKeel.Platform.TaskEdge, order_by: edge.id),
-          findings: build_limited_query(Finding, :inserted_at, findings_limit, :desc),
-          invocations: build_limited_query(Invocation, :inserted_at, invocations_limit, :desc),
-          reviews: build_reviews_limited_query(reviews_limit)
-        )
+        preloads =
+          [workspace: :org]
+          |> maybe_append_preload(:tasks, tasks_limit, fn limit ->
+            build_limited_query(Task, :position, limit)
+          end)
+          |> maybe_append_preload(:task_edges, task_edges_limit, fn
+            :all -> from(edge in ControlKeel.Platform.TaskEdge, order_by: edge.id)
+            limit -> from(edge in ControlKeel.Platform.TaskEdge, order_by: edge.id, limit: ^limit)
+          end)
+          |> maybe_append_preload(:findings, findings_limit, fn limit ->
+            build_limited_query(Finding, :inserted_at, limit, :desc)
+          end)
+          |> maybe_append_preload(:invocations, invocations_limit, fn limit ->
+            build_limited_query(Invocation, :inserted_at, limit, :desc)
+          end)
+          |> maybe_append_preload(:reviews, reviews_limit, &build_reviews_limited_query/1)
+
+        session
+        |> Repo.preload(preloads)
+        |> maybe_put_empty_assoc(:tasks, tasks_limit)
+        |> maybe_put_empty_assoc(:task_edges, task_edges_limit)
+        |> maybe_put_empty_assoc(:findings, findings_limit)
+        |> maybe_put_empty_assoc(:invocations, invocations_limit)
+        |> maybe_put_empty_assoc(:reviews, reviews_limit)
     end
   end
+
+  defp maybe_append_preload(preloads, _assoc, 0, _builder), do: preloads
+
+  defp maybe_append_preload(preloads, assoc, limit, builder),
+    do: preloads ++ [{assoc, builder.(limit)}]
+
+  defp maybe_put_empty_assoc(session, assoc, 0), do: Map.put(session, assoc, [])
+  defp maybe_put_empty_assoc(session, _assoc, _limit), do: session
 
   defp build_reviews_limited_query(:all) do
     from(r in Review, order_by: [desc: r.inserted_at, desc: r.id])
@@ -2301,8 +2329,7 @@ defmodule ControlKeel.Mission do
           same_domain_only,
           domain_pack
         )
-        |> Enum.map(&get_session_context(&1.id))
-        |> Enum.reject(&is_nil/1)
+        |> preload_session_contexts()
 
       {filtered_sessions, query_matched} =
         if is_binary(query) and query != "" do
