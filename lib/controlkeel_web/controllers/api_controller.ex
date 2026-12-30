@@ -1052,7 +1052,7 @@ defmodule ControlKeelWeb.ApiController do
 
   def create_service_account(conn, %{"id" => workspace_id} = params) do
     with :ok <- authorize_workspace_access(conn, workspace_id, "service_accounts:write") do
-      actor = get_in(conn.assigns, [:current_user, :email])
+      actor = api_audit_actor(conn)
       created_by_user_id = get_in(conn.assigns, [:current_user, :id])
 
       case Platform.provision_agent_identity(String.to_integer(workspace_id), params,
@@ -1082,11 +1082,16 @@ defmodule ControlKeelWeb.ApiController do
       account ->
         with :ok <-
                authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:write") do
-          actor = get_in(conn.assigns, [:current_user, :email])
+          actor = api_audit_actor(conn)
 
           case Platform.rotate_agent_identity_token(String.to_integer(id), actor: actor) do
             {:ok, %{service_account: updated, token: token}} ->
               json(conn, %{service_account: service_account_summary(updated), token: token})
+
+            {:error, :expired} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{error: "credential has expired; set a new expiry"})
 
             {:error, reason} ->
               conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
@@ -1105,7 +1110,7 @@ defmodule ControlKeelWeb.ApiController do
       account ->
         with :ok <-
                authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:write") do
-          actor = get_in(conn.assigns, [:current_user, :email])
+          actor = api_audit_actor(conn)
 
           case Platform.revoke_agent_identity(String.to_integer(id), actor: actor) do
             {:ok, revoked} ->
@@ -1119,6 +1124,21 @@ defmodule ControlKeelWeb.ApiController do
           end
         else
           {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+        end
+    end
+  end
+
+  defp api_audit_actor(conn) do
+    case get_in(conn.assigns, [:current_user, :email]) do
+      email when is_binary(email) and email != "" ->
+        email
+
+      _ ->
+        case conn.assigns[:api_auth] do
+          %{type: :service_account, service_account: %{id: id, name: name}} -> "sa:#{id}/#{name}"
+          %{type: :bootstrap} -> "bootstrap"
+          %{type: :local} -> "local"
+          _ -> nil
         end
     end
   end

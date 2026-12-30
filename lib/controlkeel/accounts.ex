@@ -164,6 +164,22 @@ defmodule ControlKeel.Accounts do
   @spec get_org(integer()) :: Org.t() | nil
   def get_org(id), do: Repo.get(Org, id)
 
+  @doc """
+  Returns `true` when `workspace_id` belongs to an organization whose status is
+  not `"active"` (e.g. suspended/disabled). Single-query check for API/auth gates.
+  """
+  @spec workspace_org_suspended?(integer()) :: boolean()
+  def workspace_org_suspended?(workspace_id) when is_integer(workspace_id) do
+    from(w in Workspace,
+      join: o in Org,
+      on: o.id == w.org_id,
+      where: w.id == ^workspace_id and o.status != "active",
+      select: 1,
+      limit: 1
+    )
+    |> Repo.one() != nil
+  end
+
   @spec get_org_by_slug(String.t()) :: Org.t() | nil
   def get_org_by_slug(slug) when is_binary(slug) do
     Repo.get_by(Org, slug: String.downcase(String.trim(slug)))

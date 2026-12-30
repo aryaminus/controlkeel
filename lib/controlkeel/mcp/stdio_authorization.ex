@@ -89,6 +89,9 @@ defmodule ControlKeel.Mcp.StdioAuthorization do
       {:ok, %{"workspace_id" => id}, _mode} when is_integer(id) ->
         gate_and_audit(id, tool_name, arguments)
 
+      {:ok, _binding, _mode} ->
+        deny_and_audit(nil, tool_name, arguments, "binding:invalid_binding")
+
       {:error, :not_found} ->
         gate_and_audit(nil, tool_name, arguments)
 
@@ -105,7 +108,9 @@ defmodule ControlKeel.Mcp.StdioAuthorization do
             :ok
 
           {:error, _} ->
-            {:error, {:forbidden, "ControlKeel could not store the required audit record."}}
+            {:error,
+             {:forbidden,
+              "ControlKeel could not store the required audit record; check local audit database permissions and disk space."}}
         end
 
       {:denied, token, message} ->
@@ -119,7 +124,7 @@ defmodule ControlKeel.Mcp.StdioAuthorization do
 
     {:error,
      {:forbidden,
-      "ControlKeel could not resolve this project's workspace binding (#{token}); the tool call was denied rather than run ungoverned."}}
+      "ControlKeel could not resolve this project's workspace binding (#{token}); the tool call was denied rather than run ungoverned. Re-run `controlkeel init` or `controlkeel attach` to repair the project binding."}}
   end
 
   defp gate(workspace_id, tool_name, arguments) do
