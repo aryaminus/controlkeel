@@ -169,17 +169,6 @@ defmodule ControlKeelWeb.ObservabilityLoopLive do
         <% end %>
       </section>
 
-      <%= if @loop.recommendations != [] do %>
-        <section class="rounded-2xl border bg-card p-5 shadow-card space-y-4">
-          <.section_title>Recommendations</.section_title>
-          <ul class="space-y-2 text-sm leading-relaxed text-muted-foreground list-disc ml-5">
-            <%= for recommendation <- @loop.recommendations do %>
-              <li>{recommendation}</li>
-            <% end %>
-          </ul>
-        </section>
-      <% end %>
-
       <section id="observability-loop-diagnostics" class="space-y-4">
         <div class="flex items-start justify-between gap-3 flex-wrap">
           <div class="space-y-1">
