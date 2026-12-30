@@ -1,17 +1,13 @@
 defmodule ControlKeel.Accounts.UserOffboardingTest do
   @moduledoc """
-  Offboarding has to actually revoke access.
-
-  `disable_user/1` existed but had **no production call site**, and no
-  authentication path read `user.status` — so disabling an account did nothing:
-  the user kept signing in through OAuth and kept their live session. A SaaS
-  that cannot offboard a single user cannot answer "who still has access?".
-
-  These tests pin the three boundaries that must honor the flag.
+  Verifies issue #328: system-wide user disable/enable primitives are removed,
+  org-scoped `revoke_membership/2` isolates revocation to one org, and legacy
+  `users.status == "disabled"` rows remain blocked at authentication boundaries.
   """
   use ControlKeel.DataCase, async: false
 
   alias ControlKeel.Accounts
+  alias ControlKeel.Repo
 
   defp user_fixture do
     n = System.unique_integer([:positive])
@@ -19,28 +15,70 @@ defmodule ControlKeel.Accounts.UserOffboardingTest do
     user
   end
 
-  describe "user_active?/1" do
-    test "an active user is active and a disabled user is not" do
-      user = user_fixture()
-      assert Accounts.user_active?(user)
+  defp mark_legacy_disabled!(user) do
+    user
+    |> Ecto.Changeset.change(status: "disabled")
+    |> Repo.update!()
+  end
 
-      {:ok, disabled} = Accounts.disable_user(user.id)
-      refute Accounts.user_active?(disabled)
+  describe "system-wide disable/enable removal (#328)" do
+    test "Accounts no longer exposes global disable_user/1 or enable_user/1" do
+      refute function_exported?(Accounts, :disable_user, 1)
+      refute function_exported?(Accounts, :enable_user, 1)
     end
 
-    test "a disabled user can be re-enabled" do
-      user = user_fixture()
-      {:ok, _} = Accounts.disable_user(user.id)
+    test "org-scoped revoke_membership/2 blocks revoked org while other orgs survive" do
+      owner = user_fixture()
+      member = user_fixture()
+      n = System.unique_integer([:positive])
 
-      {:ok, reenabled} = Accounts.enable_user(user.id)
-      assert Accounts.user_active?(reenabled)
+      {:ok, org_a} =
+        Accounts.create_org_with_owner(owner.id, %{name: "Org A #{n}", slug: "org-a-#{n}"})
+
+      {:ok, org_b} =
+        Accounts.create_org_with_owner(owner.id, %{name: "Org B #{n}", slug: "org-b-#{n}"})
+
+      {:ok, m_a} =
+        %Accounts.Membership{}
+        |> Accounts.Membership.changeset(%{
+          org_id: org_a.id,
+          user_id: member.id,
+          role: "member",
+          status: "active"
+        })
+        |> Repo.insert()
+
+      {:ok, _m_b} =
+        %Accounts.Membership{}
+        |> Accounts.Membership.changeset(%{
+          org_id: org_b.id,
+          user_id: member.id,
+          role: "member",
+          status: "active"
+        })
+        |> Repo.insert()
+
+      assert {:ok, _revoked} = Accounts.revoke_membership(m_a.id, owner.id)
+
+      # Member loses access to org A, retains org B, and remains active globally.
+      assert Accounts.user_active?(Accounts.get_user(member.id))
+      assert Accounts.get_active_membership(member.id, org_a.id) == nil
+      assert Accounts.get_active_membership(member.id, org_b.id) != nil
     end
   end
 
-  describe "find_or_create_user/2 (the login boundary)" do
-    test "a disabled account cannot sign in again" do
+  describe "legacy disabled row defense-in-depth" do
+    test "user_active?/1 returns false for legacy disabled rows" do
       user = user_fixture()
-      {:ok, _} = Accounts.disable_user(user.id)
+      assert Accounts.user_active?(user)
+
+      disabled = mark_legacy_disabled!(user)
+      refute Accounts.user_active?(disabled)
+    end
+
+    test "find_or_create_user/2 refuses legacy disabled accounts" do
+      user = user_fixture()
+      mark_legacy_disabled!(user)
 
       assert {:error, :account_disabled} =
                Accounts.find_or_create_user(user.email, user.name)
@@ -58,32 +96,6 @@ defmodule ControlKeel.Accounts.UserOffboardingTest do
 
       assert {:ok, _user, true} =
                Accounts.find_or_create_user("brand-new-#{n}@example.com", "New")
-    end
-  end
-
-  describe "disable_user/1 eviction (parity with delete_user)" do
-    test "disabling broadcasts so the user's mounted LiveViews drop immediately" do
-      user = user_fixture()
-
-      Phoenix.PubSub.subscribe(ControlKeel.PubSub, Accounts.signout_topic(user.id))
-
-      assert {:ok, _} = Accounts.disable_user(user.id)
-
-      # LiveAuth handles this message by pushing every mounted page of the
-      # disabled user to the login screen with an explanatory flash — the
-      # same post-commit eviction DataLifecycle.delete_user/1 performs.
-      assert_receive :account_disabled
-    end
-
-    test "enabling does not broadcast an eviction" do
-      user = user_fixture()
-      {:ok, _} = Accounts.disable_user(user.id)
-
-      Phoenix.PubSub.subscribe(ControlKeel.PubSub, Accounts.signout_topic(user.id))
-
-      assert {:ok, _} = Accounts.enable_user(user.id)
-
-      refute_receive :account_disabled
     end
   end
 end

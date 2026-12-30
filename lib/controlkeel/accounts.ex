@@ -95,58 +95,13 @@ defmodule ControlKeel.Accounts do
     |> Repo.all()
   end
 
-  # ⚠️ No product call site yet. Account-level disable/enable is deliberately
-  # NOT exposed to org admins/owners: accounts are global, and a user may hold
-  # memberships in several organizations, so one org's admin must not be able
-  # to flip global account status. These context functions are reserved for a
-  # future platform-admin surface — if you wire them up, use them carefully:
-  # the effect is account-wide (sign-out everywhere + login refusal), not
-  # org-scoped. Org-scoped offboarding is `revoke_membership/2`.
-  @doc """
-  Disable a user account: the account cannot sign in again and loses access
-  immediately.
-
-  On success the change is broadcast (`broadcast_account_disabled/1`) so the
-  user's mounted LiveViews drop to the login screen at once — the same
-  post-commit eviction `DataLifecycle.delete_user/1` performs, because a flag
-  flip alone leaves mounted pages live until the next navigation.
-  """
-  @spec disable_user(integer()) :: {:ok, User.t()} | {:error, Ecto.Changeset.t() | :not_found}
-  def disable_user(user_id) do
-    case Repo.get(User, user_id) do
-      nil ->
-        {:error, :not_found}
-
-      user ->
-        case user |> User.changeset(%{status: "disabled"}) |> Repo.update() do
-          {:ok, disabled} ->
-            broadcast_account_disabled(user_id)
-            {:ok, disabled}
-
-          {:error, _} = err ->
-            err
-        end
-    end
-  end
-
-  @doc """
-  Re-enable a previously disabled user.
-  """
-  @spec enable_user(integer()) :: {:ok, User.t()} | {:error, Ecto.Changeset.t() | :not_found}
-  def enable_user(user_id) do
-    case Repo.get(User, user_id) do
-      nil -> {:error, :not_found}
-      user -> user |> User.changeset(%{status: "active"}) |> Repo.update()
-    end
-  end
-
   @doc """
   Whether a user account is active.
 
-  Every authentication boundary MUST gate on this. `disable_user/1` previously
-  had no production call site and no auth path read `user.status`, so disabling
-  an account did nothing: the user kept signing in through OAuth and kept their
-  session. Offboarding has to actually revoke access.
+  `users.status` is a legacy global field with no production writer — org-scoped
+  `revoke_membership/2` is the sole member-removal verb so an admin in one org
+  cannot ban a user from other organizations. Authentication boundaries still
+  gate on `user_active?/1` as defense-in-depth for any legacy disabled rows.
   """
   @spec user_active?(User.t() | nil) :: boolean()
   def user_active?(%User{status: "active"}), do: true

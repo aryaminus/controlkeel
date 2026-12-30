@@ -77,7 +77,7 @@ defmodule ControlKeelWeb.DeviceAuthControllerTest do
 
     {:ok, auth} = DeviceAuth.fetch_by_user_code(payload["user_code"])
     {:ok, _approved} = DeviceAuth.approve(auth, user.id)
-    {:ok, _} = Accounts.disable_user(user.id)
+    user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
 
     poll = fn ->
       json_post(build_conn(), "/oauth/device_token", %{
@@ -109,7 +109,7 @@ defmodule ControlKeelWeb.DeviceAuthControllerTest do
       |> Map.fetch!("access_token")
 
     assert {:ok, _claims} = ControlKeelWeb.DeviceAuthController.verify_access_token(token)
-    {:ok, _} = Accounts.disable_user(user.id)
+    user |> Ecto.Changeset.change(status: "disabled") |> ControlKeel.Repo.update!()
     assert :error = ControlKeelWeb.DeviceAuthController.verify_access_token(token)
   end
 

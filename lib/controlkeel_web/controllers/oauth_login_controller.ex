@@ -162,7 +162,6 @@ defmodule ControlKeelWeb.OAuthLoginController do
     else
       {:error, :rate_limited} ->
         conn
-        |> put_status(:too_many_requests)
         |> put_flash(:error, "Too many sign-in attempts. Please wait a moment and try again.")
         |> redirect(to: ~p"/auth/login")
 
@@ -226,7 +225,6 @@ defmodule ControlKeelWeb.OAuthLoginController do
     else
       {:error, :rate_limited} ->
         conn
-        |> put_status(:too_many_requests)
         |> put_flash(:error, "Too many sign-in attempts. Please wait a moment and try again.")
         |> redirect(to: ~p"/auth/login")
 
@@ -263,7 +261,7 @@ defmodule ControlKeelWeb.OAuthLoginController do
   end
 
   defp check_oidc_rate_limit(conn) do
-    ip = conn.remote_ip |> :inet.ntoa() |> to_string()
+    ip = ControlKeelWeb.ClientIp.from_conn(conn)
 
     case ControlKeel.Cloud.RateLimiter.hit_key({:oidc_auth, ip}, burst: 20, refill_per_sec: 0.5) do
       :ok -> :ok
