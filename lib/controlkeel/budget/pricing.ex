@@ -87,6 +87,8 @@ defmodule ControlKeel.Budget.Pricing do
     Date.diff(today, @catalog_updated_at) > max_age_days
   end
 
+  def model_pricing(provider, model), do: fetch_model(provider, model)
+
   def estimate_cost_cents(provider, model, counts) when is_map(counts) do
     case fetch_model(provider, model) do
       {:ok, pricing} ->
@@ -153,15 +155,23 @@ defmodule ControlKeel.Budget.Pricing do
 
         with :error <- fetch_exact_or_alias(catalog, provider, model),
              :error <- fetch_normalized_variant(catalog, provider, model),
-             :error <- fetch_local_or_family_fallback(provider, model) do
+             :error <- fetch_local_or_family_fallback(catalog, provider, model) do
           {:error, :unknown_model}
         end
     end
   end
 
   defp fetch_exact_or_alias(catalog, provider, model) do
-    key = Map.get(@aliases, {provider, model}, {provider, model})
-    Map.fetch(catalog, key)
+    case Map.fetch(catalog, {provider, model}) do
+      {:ok, _} = hit ->
+        hit
+
+      :error ->
+        case Map.get(@aliases, {provider, model}) do
+          nil -> :error
+          canonical -> Map.fetch(catalog, canonical)
+        end
+    end
   end
 
   defp fetch_normalized_variant(catalog, provider, model) do
@@ -178,81 +188,82 @@ defmodule ControlKeel.Budget.Pricing do
     end)
   end
 
-  defp fetch_local_or_family_fallback(provider, _model) when provider in ["ollama", "local"] do
+  defp fetch_local_or_family_fallback(_catalog, provider, _model)
+       when provider in ["ollama", "local"] do
     {:ok, @zero_rate}
   end
 
-  defp fetch_local_or_family_fallback("anthropic", model) do
+  defp fetch_local_or_family_fallback(catalog, "anthropic", model) do
     cond do
       String.starts_with?(model, "claude-opus-") ->
-        {:ok, Map.fetch!(@models, {"anthropic", "claude-opus-4.6"})}
+        Map.fetch(catalog, {"anthropic", "claude-opus-4.6"})
 
       String.starts_with?(model, "claude-sonnet-") ->
-        {:ok, Map.fetch!(@models, {"anthropic", "claude-sonnet-4.6"})}
+        Map.fetch(catalog, {"anthropic", "claude-sonnet-4.6"})
 
       String.starts_with?(model, "claude-haiku-") ->
-        {:ok, Map.fetch!(@models, {"anthropic", "claude-haiku-4.5"})}
+        Map.fetch(catalog, {"anthropic", "claude-haiku-4.5"})
 
       true ->
         :error
     end
   end
 
-  defp fetch_local_or_family_fallback("openai", model) do
+  defp fetch_local_or_family_fallback(catalog, "openai", model) do
     cond do
       String.starts_with?(model, "gpt-5") and String.contains?(model, "nano") ->
-        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4-nano"})}
+        Map.fetch(catalog, {"openai", "gpt-5.4-nano"})
 
       String.starts_with?(model, "gpt-5") and String.contains?(model, "mini") ->
-        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4-mini"})}
+        Map.fetch(catalog, {"openai", "gpt-5.4-mini"})
 
       String.starts_with?(model, "gpt-5") and String.contains?(model, "pro") ->
-        {:ok, Map.fetch!(@models, {"openai", "gpt-5.5-pro"})}
+        Map.fetch(catalog, {"openai", "gpt-5.5-pro"})
 
       String.starts_with?(model, "gpt-5") ->
-        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4"})}
+        Map.fetch(catalog, {"openai", "gpt-5.4"})
 
       String.starts_with?(model, "o4-mini") ->
-        {:ok, Map.fetch!(@models, {"openai", "o4-mini"})}
+        Map.fetch(catalog, {"openai", "o4-mini"})
 
       String.starts_with?(model, "o3") ->
-        {:ok, Map.fetch!(@models, {"openai", "o3"})}
+        Map.fetch(catalog, {"openai", "o3"})
 
       true ->
         :error
     end
   end
 
-  defp fetch_local_or_family_fallback("google", model) do
+  defp fetch_local_or_family_fallback(catalog, "google", model) do
     cond do
       String.starts_with?(model, "gemini-") and String.contains?(model, "flash-lite") ->
-        {:ok, Map.fetch!(@models, {"google", "gemini-3-flash-lite"})}
+        Map.fetch(catalog, {"google", "gemini-3-flash-lite"})
 
       String.starts_with?(model, "gemini-") and String.contains?(model, "flash") ->
-        {:ok, Map.fetch!(@models, {"google", "gemini-3-flash"})}
+        Map.fetch(catalog, {"google", "gemini-3-flash"})
 
       String.starts_with?(model, "gemini-") and String.contains?(model, "pro") ->
-        {:ok, Map.fetch!(@models, {"google", "gemini-3-pro"})}
+        Map.fetch(catalog, {"google", "gemini-3-pro"})
 
       true ->
         :error
     end
   end
 
-  defp fetch_local_or_family_fallback("deepseek", model) do
+  defp fetch_local_or_family_fallback(catalog, "deepseek", model) do
     cond do
       String.starts_with?(model, "deepseek-reasoner") or String.starts_with?(model, "deepseek-r") ->
-        {:ok, Map.fetch!(@models, {"deepseek", "deepseek-reasoner"})}
+        Map.fetch(catalog, {"deepseek", "deepseek-reasoner"})
 
       String.starts_with?(model, "deepseek-") ->
-        {:ok, Map.fetch!(@models, {"deepseek", "deepseek-chat"})}
+        Map.fetch(catalog, {"deepseek", "deepseek-chat"})
 
       true ->
         :error
     end
   end
 
-  defp fetch_local_or_family_fallback(_provider, _model), do: :error
+  defp fetch_local_or_family_fallback(_catalog, _provider, _model), do: :error
 
   defp strip_snapshot_suffix(model) do
     model

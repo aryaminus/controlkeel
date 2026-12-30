@@ -33,7 +33,13 @@ defmodule ControlKeel.Memory.Store do
   @supported_retrieval_strategies ~w(single_vector bm25 hybrid_bm25_vector late_interaction late_interaction_rerank)a
 
   def retrieval_strategy do
-    Application.get_env(:controlkeel, :memory_retrieval_strategy, :hybrid_bm25_vector)
+    case Application.get_env(:controlkeel, :memory_retrieval_strategy) do
+      nil ->
+        if mode() == :pgvector, do: :single_vector, else: :hybrid_bm25_vector
+
+      strategy ->
+        strategy
+    end
   end
 
   def supported_retrieval_strategies, do: @supported_retrieval_strategies

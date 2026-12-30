@@ -114,11 +114,27 @@ defmodule ControlKeel.Budget.PricingTest do
 
   test "supports runtime overrides via app env and CONTROLKEEL_PRICING_FILE" do
     Application.put_env(:controlkeel, :pricing_overrides, %{
-      {"openai", "gpt-5.4"} => %{input: 100, cached_input: 10, output: 500}
+      {"openai", "gpt-5.4"} => %{input: 100, cached_input: 10, output: 500},
+      {"openai", "gpt-5.4-mini"} => %{input: 50, cached_input: 5, output: 200},
+      {"google", "gemini 2.5 pro"} => %{input: 99, cached_input: 9, output: 300}
     })
 
     assert {:ok, 600} =
              Pricing.estimate_cost_cents("openai", "gpt-5.4", %{
+               input_tokens: 1_000_000,
+               output_tokens: 1_000_000
+             })
+
+    # Family fallback honors overridden reference model rates
+    assert {:ok, 250} =
+             Pricing.estimate_cost_cents("openai", "gpt-5.9-mini", %{
+               input_tokens: 1_000_000,
+               output_tokens: 1_000_000
+             })
+
+    # Alias-keyed overrides take precedence over built-in alias rewrites
+    assert {:ok, 399} =
+             Pricing.estimate_cost_cents("google", "gemini 2.5 pro", %{
                input_tokens: 1_000_000,
                output_tokens: 1_000_000
              })

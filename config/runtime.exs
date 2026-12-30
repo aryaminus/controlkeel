@@ -185,17 +185,19 @@ if tool_groups do
   config :controlkeel, :mcp, tool_groups: tool_groups
 end
 
-retrieval_strategy =
-  case System.get_env("CONTROLKEEL_MEMORY_RETRIEVAL_STRATEGY", "hybrid_bm25_vector") do
-    "late_interaction" -> :late_interaction
-    "bm25" -> :bm25
-    "single_vector" -> :single_vector
-    "hybrid_bm25_vector" -> :hybrid_bm25_vector
-    "late_interaction_rerank" -> :late_interaction_rerank
-    _ -> :hybrid_bm25_vector
-  end
+if strategy_env = System.get_env("CONTROLKEEL_MEMORY_RETRIEVAL_STRATEGY") do
+  retrieval_strategy =
+    case strategy_env do
+      "late_interaction" -> :late_interaction
+      "bm25" -> :bm25
+      "single_vector" -> :single_vector
+      "hybrid_bm25_vector" -> :hybrid_bm25_vector
+      "late_interaction_rerank" -> :late_interaction_rerank
+      _ -> :hybrid_bm25_vector
+    end
 
-config :controlkeel, :memory_retrieval_strategy, retrieval_strategy
+  config :controlkeel, :memory_retrieval_strategy, retrieval_strategy
+end
 
 if pdf_renderer = System.get_env("CONTROLKEEL_PDF_RENDERER") do
   renderer =
