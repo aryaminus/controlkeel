@@ -27,6 +27,7 @@ defmodule ControlKeelWeb.OrganizationLayouts do
     doc: "section tab keys for the settings sidebar (see OrganizationSettingsLive)"
 
   attr :settings_active_tab, :string, default: nil
+  attr :flash, :map, default: %{}
 
   def organization_sidebar(assigns) do
     mode = ControlKeel.Runtime.Mode.current()
@@ -297,6 +298,7 @@ defmodule ControlKeelWeb.OrganizationLayouts do
         :if={@mode == :local or @current_user != nil}
         id="sidebar-user-menu"
         current_user={@current_user}
+        flash={@flash}
         placeholder_label={if @mode == :local, do: "Local mode"}
         sign_out={@mode != :local}
         class="border-t p-3"

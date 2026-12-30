@@ -21,6 +21,7 @@ defmodule ControlKeelWeb.NewPagesLayouts do
   user menu on the right.
   """
   attr :current_user, :any, default: nil
+  attr :flash, :map, default: %{}
   attr :show_back, :boolean, default: true
 
   def topbar(assigns) do
@@ -61,6 +62,7 @@ defmodule ControlKeelWeb.NewPagesLayouts do
           <%= if @mode == :local do %>
             <ControlKeelWeb.UserMenu.user_menu
               id="new-pages-user-menu"
+              flash={@flash}
               placeholder_label="Local mode"
             />
           <% else %>
@@ -68,6 +70,7 @@ defmodule ControlKeelWeb.NewPagesLayouts do
               :if={@current_user != nil}
               id="new-pages-user-menu"
               current_user={@current_user}
+              flash={@flash}
               sign_out
             />
           <% end %>

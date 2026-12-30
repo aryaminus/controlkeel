@@ -163,13 +163,18 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistryTest do
   describe "touch_last_seen/1" do
     test "updates last_seen_at on an existing key" do
       attrs = sample_key()
-      {:ok, %Key{last_seen_at: before}} = KeyRegistry.enroll(attrs)
+      {:ok, key} = KeyRegistry.enroll(attrs)
 
-      Process.sleep(1100)
+      earlier = DateTime.add(DateTime.utc_now() |> DateTime.truncate(:second), -60, :second)
+
+      key
+      |> Ecto.Changeset.change(last_seen_at: earlier)
+      |> Repo.update!()
+
       assert :ok = KeyRegistry.touch_last_seen(attrs.workspace_id)
 
       {:ok, after_key} = KeyRegistry.fetch(attrs.workspace_id)
-      assert DateTime.compare(after_key.last_seen_at, before) == :gt
+      assert DateTime.compare(after_key.last_seen_at, earlier) == :gt
     end
 
     test "is a no-op for unknown workspace" do
