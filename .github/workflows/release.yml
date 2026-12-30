@@ -309,13 +309,25 @@ jobs:
         with:
           elixir-version: "1.19.5"
           otp-version: "27.3.4.3"
+      - name: Cache Mix deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+            ~/.hex
+            ~/.mix
+          key: ${{ runner.os }}-mix-release-npm-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-release-npm-
+      - name: Export adapter release bundles
+        run: |
+          mix deps.get
+          mix run scripts/export_release_bundles.exs
       - name: Publish OpenCode adapter package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          mix deps.get
-          mix run scripts/export_release_bundles.exs
 
           PACKAGE_NAME=$(node -p "require('./controlkeel/dist/opencode-native/package.json').name")
           PACKAGE_VERSION=$(node -p "require('./controlkeel/dist/opencode-native/package.json').version")
@@ -336,8 +348,6 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          mix deps.get
-          mix run scripts/export_release_bundles.exs
 
           PACKAGE_NAME=$(node -p "require('./controlkeel/dist/pi-native/package.json').name")
           PACKAGE_VERSION=$(node -p "require('./controlkeel/dist/pi-native/package.json').version")

@@ -2,12 +2,6 @@ name: Release Smoke
 run-name: Release Smoke (${{ github.ref_name }} @ ${{ github.sha }})
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   workflow_dispatch:
 
 concurrency:
