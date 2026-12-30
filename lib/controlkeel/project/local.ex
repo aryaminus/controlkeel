@@ -10,24 +10,28 @@ defmodule ControlKeel.Project.Local do
   def init(attrs, project_root \\ File.cwd!()) when is_map(attrs) do
     root = Root.resolve(project_root)
 
-    case Binding.read(root) do
-      {:ok, binding} ->
-        case Mission.get_session(binding["session_id"]) do
-          nil ->
-            create_and_bind(attrs, root)
+    if Root.home_dir?(root) do
+      {:error, :home_directory_not_allowed}
+    else
+      case Binding.read(root) do
+        {:ok, binding} ->
+          case Mission.get_session(binding["session_id"]) do
+            nil ->
+              create_and_bind(attrs, root)
 
-          _session ->
-            with :ok <- Binding.ensure_gitignore(root),
-                 :ok <- Binding.ensure_mcp_wrapper(root) do
-              {:ok, binding, :existing}
-            end
-        end
+            _session ->
+              with :ok <- Binding.ensure_gitignore(root),
+                   :ok <- Binding.ensure_mcp_wrapper(root) do
+                {:ok, binding, :existing}
+              end
+          end
 
-      {:error, :not_found} ->
-        create_and_bind(attrs, root)
+        {:error, :not_found} ->
+          create_and_bind(attrs, root)
 
-      {:error, reason} ->
-        {:error, reason}
+        {:error, reason} ->
+          {:error, reason}
+      end
     end
   end
 
@@ -63,27 +67,32 @@ defmodule ControlKeel.Project.Local do
 
   def bootstrap(project_root \\ File.cwd!(), overrides \\ %{}, opts \\ []) do
     root = Root.resolve(project_root)
-    ephemeral_ok? = Keyword.get(opts, :ephemeral_ok, true)
-    bootstrap_metadata = %{"auto_bootstrapped" => true}
-    launch_attrs = default_init_attrs(root, overrides)
 
-    with {:ok, {_org, workspace}} <- LocalDefaults.ensure(),
-         launch_attrs <- Map.put(launch_attrs, "workspace_id", workspace.id),
-         {:ok, session} <- Mission.create_launch(launch_attrs) do
-      case create_binding(root, session, launch_attrs, bootstrap_metadata) do
-        {:ok, binding, mode} ->
-          {:ok, binding, Mission.get_session_context(session.id), mode}
+    if Root.home_dir?(root) do
+      {:error, :home_directory_not_allowed}
+    else
+      ephemeral_ok? = Keyword.get(opts, :ephemeral_ok, true)
+      bootstrap_metadata = %{"auto_bootstrapped" => true}
+      launch_attrs = default_init_attrs(root, overrides)
 
-        {:error, reason}
-        when reason in [:project_write_failed, :gitignore_failed, :wrapper_failed] ->
-          if ephemeral_ok? do
-            create_ephemeral_binding(root, session, launch_attrs, bootstrap_metadata)
-          else
-            {:error, reason}
-          end
+      with {:ok, {_org, workspace}} <- LocalDefaults.ensure(),
+           launch_attrs <- Map.put(launch_attrs, "workspace_id", workspace.id),
+           {:ok, session} <- Mission.create_launch(launch_attrs) do
+        case create_binding(root, session, launch_attrs, bootstrap_metadata) do
+          {:ok, binding, mode} ->
+            {:ok, binding, Mission.get_session_context(session.id), mode}
 
-        {:error, reason} ->
           {:error, reason}
+          when reason in [:project_write_failed, :gitignore_failed, :wrapper_failed] ->
+            if ephemeral_ok? do
+              create_ephemeral_binding(root, session, launch_attrs, bootstrap_metadata)
+            else
+              {:error, reason}
+            end
+
+          {:error, reason} ->
+            {:error, reason}
+        end
       end
     end
   end

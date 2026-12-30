@@ -1865,6 +1865,10 @@ defmodule ControlKeel.CLI do
   def format_cli_error(:not_found), do: "not found"
   def format_cli_error(:invalid_id), do: "invalid id"
 
+  def format_cli_error(:home_directory_not_allowed),
+    do:
+      "refusing to initialize ControlKeel in your home or root directory — change into a project directory and run `controlkeel init`"
+
   def format_cli_error({:review_denied, review}),
     do: "Plan review was denied." <> format_review_feedback_error(review)
 

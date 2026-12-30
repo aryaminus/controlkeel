@@ -193,7 +193,8 @@ defmodule ControlKeel.Runtime.Defaults do
   def project_database_path(path) do
     root = ControlKeel.Project.Root.resolve(path)
 
-    if ControlKeel.Project.Root.project_root?(root) do
+    if ControlKeel.Project.Root.project_root?(root) or
+         ControlKeel.Project.Root.bound_project?(root) do
       Path.join([root, "controlkeel", "controlkeel.db"])
     end
   end

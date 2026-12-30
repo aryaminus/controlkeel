@@ -117,6 +117,29 @@ defmodule ControlKeel.Project.LocalTest do
     assert File.exists?(Binding.ephemeral_path(project_root))
   end
 
+  test "init and load_or_bootstrap refuse the home directory", %{home_dir: home_dir} do
+    assert {:error, :home_directory_not_allowed} = Local.init(%{}, home_dir)
+    assert {:error, :home_directory_not_allowed} = Local.load_or_bootstrap(home_dir)
+    refute File.exists?(Path.join(home_dir, "controlkeel/project.json"))
+  end
+
+  test "project_database_path recognizes explicitly initialized marker-less folders", %{
+    tmp_dir: tmp_dir
+  } do
+    project_root = Path.join(tmp_dir, "markerless-init")
+    File.mkdir_p!(project_root)
+    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) == nil
+
+    assert {:ok, _binding, :created} = Local.init(%{}, project_root)
+
+    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) ==
+             Path.join([
+               ControlKeel.Project.Root.resolve(project_root),
+               "controlkeel",
+               "controlkeel.db"
+             ])
+  end
+
   defp restore_env(key, nil), do: System.delete_env(key)
   defp restore_env(key, value), do: System.put_env(key, value)
 end
