@@ -96,6 +96,22 @@ defmodule ControlKeel.RuntimeConformanceTest do
       assert Enum.sort(schema_names) == Enum.sort(hosted_names)
     end
 
+    test "every MCP tool is explicitly classified as either hosted or local-only" do
+      all_names =
+        Protocol.tool_schemas(tool_groups: :all)
+        |> Enum.map(& &1["name"])
+        |> MapSet.new()
+
+      hosted = ProtocolInterop.hosted_tool_names() |> MapSet.new()
+      local_only = ProtocolInterop.local_only_tool_names() |> MapSet.new()
+
+      assert MapSet.disjoint?(hosted, local_only),
+             "Tools cannot be both hosted and local-only: #{inspect(MapSet.intersection(hosted, local_only) |> MapSet.to_list())}"
+
+      assert MapSet.equal?(MapSet.union(hosted, local_only), all_names),
+             "Unclassified MCP tools: #{inspect(MapSet.difference(all_names, MapSet.union(hosted, local_only)) |> MapSet.to_list())}"
+    end
+
     test "hosted MCP tool schemas keep object inputs and descriptions" do
       for schema <-
             Protocol.tool_schemas(

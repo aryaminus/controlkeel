@@ -2,6 +2,7 @@ defmodule ControlKeel.Platform.ServiceAccount do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias ControlKeel.Authz.Scopes
   alias ControlKeel.Mission.Workspace
   alias ControlKeel.Platform.TaskRun
   alias ControlKeel.Utils
@@ -48,8 +49,23 @@ defmodule ControlKeel.Platform.ServiceAccount do
     ])
     |> validate_required([:workspace_id, :name, :token_hash, :scopes, :status, :metadata])
     |> validate_inclusion(:status, ["active", "revoked", "disabled"])
+    |> validate_scopes()
     |> assoc_constraint(:workspace)
     |> unique_constraint(:token_hash)
+  end
+
+  defp validate_scopes(changeset) do
+    validate_change(changeset, :scopes, fn :scopes, scopes ->
+      values = Map.get(scopes, "values", [])
+
+      case Enum.reject(values, &Scopes.valid?/1) do
+        [] ->
+          []
+
+        invalid ->
+          [scopes: "contains unknown scopes: #{Enum.join(invalid, ", ")}"]
+      end
+    end)
   end
 
   def scope_list(%__MODULE__{scopes: %{"values" => values}}) when is_list(values), do: values

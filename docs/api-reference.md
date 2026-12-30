@@ -1,58 +1,54 @@
 # API Reference
 
 This is a code-aligned map of the stable HTTP surfaces in `ControlKeelWeb.Router`.
-It is intentionally grouped by boundary instead of being a generated route dump; use
-`mix phx.routes` when you need the full development-only route list.
+Every documented path below is checked against `ControlKeelWeb.Router.__routes__/0`
+in `test/controlkeel_web/api_reference_drift_test.exs`. Use `mix phx.routes` when you
+need the full development-only route list.
 
 ## Human UI
 
 Public entry points:
 
 - `GET /` — home
-- `GET /docs`, `GET /docs/getting-started`, `GET /docs/agents`, `GET /docs/governance` — documentation
+- `GET /docs`, `GET /docs/getting-started`, `GET /docs/agents`, `GET /docs/governance`, `GET /docs/observability`, `GET /docs/skills` — documentation
 - `GET /getting-started` — legacy redirect to `/docs/getting-started`
-- `GET /auth/login` — sign-in via configured OAuth providers (Google/GitHub); creates an account on first sign-in
+- `GET /auth/login` — sign-in via configured OAuth/OIDC providers
 - `GET /auth/logout` — logout
-- `GET /auth/complete/:token` — auth completion
-- `GET /cloud/invitations/:token` — invitation acceptance
+- `GET /auth/:provider/request`, `GET /auth/:provider/callback` — OAuth login flow
+- `GET /auth/oidc/:org_slug/:provider_slug/request`, `GET /auth/oidc/:org_slug/:provider_slug/callback` — tenant OIDC login flow
+- `GET /invitations/:token`, `GET /auth/invitation/:token` — invitation acceptance
+- `GET /device` — CLI OAuth device authorization (RFC 8628)
 
-Cloud-auth gated dashboard routes:
+Authenticated web routes:
 
-- `/dashboard`
-- `/missions`, `/missions/start`, `/missions/:id`
-- `/findings`
-- `/proofs`, `/proofs/:id`
-- `/reviews/:id`
-- `/:org_slug/workspaces/:ws_slug/benchmarks` and `/.../benchmarks/runs/:id`
-- `/cloud/telemetry`, `/cloud/projects`, `/cloud/projects/:ws_id`
-- `/org/:slug/members`, `/org/:slug/settings/auth`, `/org/:slug/settings/general`
-- `/workspaces/:id/repos`, `/workspaces/:id/service-accounts`, `/workspaces/:id/webhooks`, `/workspaces/:id/tool-policy`
-- `/observability` and the observability subroutes for loop, costs, evals, imports, memory quality, recommendations, regressions, trends, promotions, sessions, and benchmark history/drafts/scenarios
-- `/skills`, `/deploy` (`/policies` removed — policy sets are org-owned and managed under org settings)
+- `GET /organizations`, `GET /organizations/:slug`, `GET /organizations/:slug/settings`
+- `GET /organizations/:slug/workspaces/:id`, `GET /organizations/:slug/workspaces/:id/settings`
+- `GET /new/org`, `GET /new/session`
+- `GET /sessions`, `GET /sessions/start`, `GET /sessions/:id`, `GET /sessions/:id/reviews`, `GET /sessions/:id/reviews/:rid`, `GET /sessions/:id/deploy-review`
+- `GET /findings`, `GET /proofs`, `GET /proofs/:id`
+- `GET /observability`, `GET /observability/loop`, `GET /observability/benchmark`, `GET /observability/compare`, `GET /observability/costs`, `GET /observability/evals`, `GET /observability/imports`, `GET /observability/memory-quality`, `GET /observability/recommendations`, `GET /observability/trends`, `GET /observability/problems`, `GET /observability/promotions`, `GET /observability/benchmarks/drafts`, `GET /observability/benchmarks/scenarios`, `GET /observability/benchmarks/history`, `GET /observability/regressions`
+- `GET /observability/sessions/:id`, `GET /observability/sessions/:id/timeline`, `GET /observability/sessions/:id/memory`, `GET /observability/sessions/:id/export.json`, `GET /observability/sessions/:id/audit-log/:format`
+- `GET /me/export.json`, `POST /me/erase` — DSAR self-service export and erasure
 
 ## JSON API (`/api/v1`)
 
-The JSON API backs local and hosted automation. The main resource groups are:
-
 Cloud and self-hosted requests require a workspace-bound service-account token.
-The bootstrap API token and unauthenticated loopback access are local-only;
-the former hosted break-glass settings do not grant API access. The context
-endpoint requires service accounts to supply a session in their workspace.
+The bootstrap API token and unauthenticated loopback access are local-only.
 Provider and skill management, repository reviews, project bootstrap, and
 task/session runner endpoints operate on server files and are available only in
 local mode.
 
-- Sessions and tasks: `/sessions`, `/sessions/:id`, `/sessions/:id/run`, `/sessions/:session_id/tasks`, `/tasks/:id/*`
-- Reviews: `/reviews`, `/reviews/:id`, `/reviews/:id/respond`, `/review/diff`, `/review/pr`
-- Governance: `/validate`, `/findings`, `/findings/:id/action`, `/release/readiness`, `/governance/install/github`
-- Proof and memory: `/proofs`, `/proofs/:id`, `/proof/:task_id`, `/memory/search`, `/memory`, `/memory/:id`
-- Benchmarks: `/benchmarks`, `/benchmarks/runs`, `/benchmarks/runs/:id`, `/benchmarks/runs/:id/import`, `/benchmarks/runs/:id/export`
-- Budget and routing: `/budget`, `/route-agent`, `/agents`
-- Context and improvement: `/context`, `/improvement`, `/sessions/:id/audit-log`, `/sessions/:id/graph`, `/sessions/:id/execute`
-- Workspace operations: `/workspaces/:id/service-accounts`, `/workspaces/:id/policy-sets`, `/workspaces/:id/webhooks`, `/workspaces/:id/tool-policy`
-- NHI lifecycle: `/service-accounts/:id/rotate`, `/service-accounts/:id`, `/service-accounts/:id/events`, `/webhooks/:id/replay`
-- Providers: `/providers`, `/providers/status`, `/providers/default`
-- Skills: `/skills`, `/skills/targets`, `/skills/export`, `/skills/install`, `/skills/:name`
+- Sessions and tasks: `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/run`, `POST /api/v1/sessions/:session_id/tasks`
+- Reviews: `POST /api/v1/reviews`, `GET /api/v1/reviews/:id`, `POST /api/v1/reviews/:id/respond`, `POST /api/v1/review/diff`, `POST /api/v1/review/pr`
+- Governance: `POST /api/v1/validate`, `GET /api/v1/findings`, `POST /api/v1/findings`, `POST /api/v1/findings/:id/action`, `POST /api/v1/release/readiness`, `POST /api/v1/governance/install/github`
+- Proof and memory: `GET /api/v1/proofs`, `GET /api/v1/proofs/:id`, `GET /api/v1/proof/:task_id`, `GET /api/v1/memory/search`, `POST /api/v1/memory`, `DELETE /api/v1/memory/:id`
+- Benchmarks: `GET /api/v1/benchmarks`, `POST /api/v1/benchmarks/runs`, `GET /api/v1/benchmarks/runs/:id`, `POST /api/v1/benchmarks/runs/:id/import`, `GET /api/v1/benchmarks/runs/:id/export`
+- Budget and routing: `GET /api/v1/budget`, `POST /api/v1/route-agent`, `GET /api/v1/agents`
+- Context and improvement: `GET /api/v1/context`, `POST /api/v1/context`, `GET /api/v1/improvement`, `GET /api/v1/sessions/:id/audit-log`, `GET /api/v1/sessions/:id/graph`, `POST /api/v1/sessions/:id/execute`
+- Workspace operations: `GET /api/v1/workspaces/:id/service-accounts`, `POST /api/v1/workspaces/:id/service-accounts`, `GET /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets`, `GET /api/v1/workspaces/:id/webhooks`, `POST /api/v1/workspaces/:id/webhooks`, `GET /api/v1/workspaces/:id/tool-policy`
+- NHI lifecycle: `POST /api/v1/service-accounts/:id/rotate`, `DELETE /api/v1/service-accounts/:id`, `GET /api/v1/service-accounts/:id/events`, `POST /api/v1/webhooks/:id/replay`
+- Providers: `GET /api/v1/providers`, `GET /api/v1/providers/status`, `POST /api/v1/providers/default`
+- Skills: `GET /api/v1/skills`, `GET /api/v1/skills/targets`, `POST /api/v1/skills/export`, `POST /api/v1/skills/install`, `GET /api/v1/skills/:name`
 
 ## Protocol surfaces
 
@@ -64,6 +60,8 @@ Hosted protocol endpoints:
 - `GET /.well-known/agent-card.json`
 - `GET /.well-known/agent.json`
 - `POST /oauth/token`
+- `POST /device_authorization`
+- `POST /oauth/device_token`
 - `GET /mcp`, `POST /mcp`, `DELETE /mcp`
 - `POST /a2a`
 
@@ -92,5 +90,5 @@ Cloud/self-host sync endpoints:
 
 ## Drift rule
 
-If this file disagrees with `lib/controlkeel_web/router.ex`, the router wins. Update this
-document in the same change that adds or removes a public route group.
+`test/controlkeel_web/api_reference_drift_test.exs` fails CI if any documented
+`METHOD /path` entry in this file no longer matches `ControlKeelWeb.Router`.

@@ -64,8 +64,48 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     |> Enum.uniq()
   end
 
+  @local_only_tools ~w(
+    ck_attach
+    ck_checkpoint_create
+    ck_checkpoint_list
+    ck_checkpoint_restore
+    ck_context_pack
+    ck_copilot
+    ck_deployment_advisor
+    ck_execute_code
+    ck_experience_search
+    ck_external_service
+    ck_fs_find
+    ck_fs_grep
+    ck_fs_ls
+    ck_fs_read
+    ck_git_commit
+    ck_git_diff
+    ck_git_status
+    ck_goal
+    ck_load_resources
+    ck_loop
+    ck_mcp_discover
+    ck_observability
+    ck_result_peek
+    ck_review_feedback
+    ck_rollback
+    ck_session
+    ck_session_digest
+    ck_skill_validate
+    ck_task
+    ck_token_audit
+    ck_workspace_agent
+    ck_worktree_list
+    ck_worktree_switch
+  )
+
   def hosted_tool_names do
     Map.keys(@hosted_tool_scope_map)
+  end
+
+  def local_only_tool_names do
+    @local_only_tools
   end
 
   def authorize_hosted_tool_call(auth_context, tool_name, arguments, resource_id)
