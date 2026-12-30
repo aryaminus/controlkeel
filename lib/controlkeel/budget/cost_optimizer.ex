@@ -218,24 +218,21 @@ defmodule ControlKeel.Budget.CostOptimizer do
     end
   end
 
-  defp find_cheaper_alternatives(provider, model, _current_cost) do
-    current_output_rate =
-      case Pricing.model_pricing(provider, model) do
-        {:ok, pricing} -> Map.get(pricing, :output, 0)
-        {:error, :unknown_model} -> nil
-      end
+  defp find_cheaper_alternatives(provider, model, current_cost) do
+    baseline_counts = %{input_tokens: 100_000, output_tokens: 33_000}
 
     Pricing.supported_models()
     |> Enum.reject(fn m ->
       m["provider"] == provider and m["model"] == model
     end)
-    |> Enum.map(fn m ->
-      output_cost = Map.get(m["pricing"], :output, 0)
-      %{provider: m["provider"], model: m["model"], cost_cents: output_cost}
-    end)
-    |> Enum.filter(fn alt ->
-      is_number(current_output_rate) and alt.cost_cents < current_output_rate and
-        alt.cost_cents > 0
+    |> Enum.flat_map(fn m ->
+      case Pricing.estimate_cost_cents(m["provider"], m["model"], baseline_counts) do
+        {:ok, cost} when cost > 0 and cost < current_cost ->
+          [%{provider: m["provider"], model: m["model"], cost_cents: cost}]
+
+        _ ->
+          []
+      end
     end)
     |> Enum.sort_by(& &1.cost_cents)
     |> Enum.take(3)

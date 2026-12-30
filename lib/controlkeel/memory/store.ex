@@ -35,7 +35,9 @@ defmodule ControlKeel.Memory.Store do
   def retrieval_strategy do
     case Application.get_env(:controlkeel, :memory_retrieval_strategy) do
       nil ->
-        if mode() == :pgvector, do: :single_vector, else: :hybrid_bm25_vector
+        if ControlKeel.Repo.__adapter__() == Ecto.Adapters.SQLite3,
+          do: :hybrid_bm25_vector,
+          else: :single_vector
 
       strategy ->
         strategy

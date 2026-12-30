@@ -212,7 +212,14 @@ defmodule ControlKeel.CLI.SetupAdvisor do
   end
 
   defp host_presence("antigravity-ide", _agent) do
-    detect_directory(Path.join([user_home(), ".gemini", "antigravity-ide"]), "config")
+    ide_dir = Path.join([user_home(), ".gemini", "antigravity-ide"])
+    app_dir = Path.join([user_home(), ".gemini", "antigravity"])
+
+    cond do
+      File.dir?(ide_dir) -> %{reason: "config", path: ide_dir}
+      File.dir?(app_dir) -> %{reason: "config", path: app_dir}
+      true -> %{reason: nil, path: nil}
+    end
   end
 
   defp host_presence(_id, %{executable_path: path}) when is_binary(path) do
