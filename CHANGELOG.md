@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.49 — 2026-12-30
+
+### What's changed
+
+- fix(security): enforce human-only hosted reviews and invalidate OAuth tokens on rotation (#393)
+- refactor(web): remove redundant/static recommendation cards from observability views (#395)
+
 ## v0.4.48 — 2026-12-30
 
 ### What's changed
