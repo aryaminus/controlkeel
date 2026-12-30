@@ -36,6 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: packages/npm/controlkeel-sdk/package-lock.json
       - name: Cache deps
         uses: actions/cache@v4
         with:
@@ -47,6 +49,13 @@ jobs:
           key: ${{ runner.os }}-mix-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-mix-
       - run: sh scripts/verify_ci_workflow.sh
+      - name: Fast syntax checks
+        run: |
+          sh -n scripts/install.sh
+          sh -n scripts/release_smoke.sh
+          python3 -m py_compile scripts/bump_version.py scripts/render_release_notes.py
+          node --check packages/npm/controlkeel/bin/controlkeel.js
+          node --check packages/npm/controlkeel/lib/install.js
       - run: mix deps.get
       - run: mix format --check-formatted
       - run: mix compile --warnings-as-errors
@@ -55,12 +64,7 @@ jobs:
       - name: Run tests
         run: mix test
         timeout-minutes: 30
-      - run: sh -n scripts/install.sh
-      - run: sh -n scripts/release_smoke.sh
-      - run: python3 -m py_compile scripts/bump_version.py scripts/render_release_notes.py
-      - run: node --check packages/npm/controlkeel/bin/controlkeel.js
-      - run: node --check packages/npm/controlkeel/lib/install.js
-      - run: cd packages/npm/controlkeel-sdk && npm install && npm run build && node --check dist/index.js
+      - run: cd packages/npm/controlkeel-sdk && npm ci && npm run build && node --check dist/index.js
       - name: SDK integration tests
         run: cd packages/npm/controlkeel-sdk && npm test
   test-postgres:
@@ -105,8 +109,6 @@ jobs:
           restore-keys: ${{ runner.os }}-mix-pg-
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
-      - run: mix ecto.create
-      - run: mix ecto.migrate
       - name: Install ripgrep
         run: command -v rg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y ripgrep)
       - name: Run tests against Postgres
