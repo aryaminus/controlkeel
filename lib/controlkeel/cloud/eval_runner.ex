@@ -87,6 +87,14 @@ defmodule ControlKeel.Cloud.EvalRunner do
           path: "/tmp/clean.sh",
           expected_rule_ids: [],
           expected_decisions: ["allow"]
+        },
+        %{
+          name: "ecto password_hash schema field (negative fixture)",
+          content: "field :password_hash, :string",
+          kind: "code",
+          path: "/tmp/user.ex",
+          expected_rule_ids: [],
+          expected_decisions: ["allow"]
         }
       ]
     }

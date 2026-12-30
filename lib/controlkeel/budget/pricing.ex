@@ -5,10 +5,20 @@ defmodule ControlKeel.Budget.Pricing do
     {"anthropic", "claude-sonnet-4.6"} => %{input: 300, cached_input: 30, output: 1500},
     {"anthropic", "claude-opus-4.8"} => %{input: 500, cached_input: 50, output: 2500},
     {"anthropic", "claude-haiku-4.5"} => %{input: 100, cached_input: 10, output: 500},
+    {"anthropic", "claude-haiku-4-5-20251001"} => %{input: 100, cached_input: 10, output: 500},
     {"openai", "o3"} => %{input: 200, cached_input: 10, output: 800},
     {"openai", "o4-mini"} => %{input: 110, cached_input: 8, output: 440},
+    {"openai", "gpt-5.4"} => %{input: 250, cached_input: 25, output: 1000},
+    {"openai", "gpt-5.4-mini"} => %{input: 40, cached_input: 4, output: 160},
+    {"openai", "gpt-4o-mini"} => %{input: 15, cached_input: 8, output: 60},
     {"google", "gemini-2.5-pro"} => %{input: 125, cached_input: 13, output: 500},
     {"google", "gemini-2.5-flash"} => %{input: 15, cached_input: 2, output: 60},
+    {"google", "gemini-2.5-flash-lite"} => %{input: 10, cached_input: 1, output: 40},
+    {"ollama", "gemma4:e2b"} => %{input: 0, cached_input: 0, output: 0},
+    {"ollama", "gemma4:e4b"} => %{input: 0, cached_input: 0, output: 0},
+    {"ollama", "gemma4:12b"} => %{input: 0, cached_input: 0, output: 0},
+    {"ollama", "gemma4:26b"} => %{input: 0, cached_input: 0, output: 0},
+    {"ollama", "gemma4:31b"} => %{input: 0, cached_input: 0, output: 0},
     {"local", "llama-3.3-70b"} => %{input: 0, cached_input: 0, output: 0},
     {"local", "deepseek-v4-flash"} => %{input: 0, cached_input: 0, output: 0}
   }
@@ -82,8 +92,14 @@ defmodule ControlKeel.Budget.Pricing do
       end
 
     case Map.fetch(@models, key) do
-      {:ok, pricing} -> {:ok, pricing}
-      :error -> {:error, :unknown_model}
+      {:ok, pricing} ->
+        {:ok, pricing}
+
+      :error when provider in ["ollama", "local"] and model != "" ->
+        {:ok, %{input: 0, cached_input: 0, output: 0}}
+
+      :error ->
+        {:error, :unknown_model}
     end
   end
 

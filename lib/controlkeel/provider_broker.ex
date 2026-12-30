@@ -317,16 +317,20 @@ defmodule ControlKeel.ProviderBroker do
   end
 
   defp ollama_resolution(opts) do
+    profile = Config.profile(global_config(), "ollama") || %{}
+
     base_url =
       Keyword.get(opts, :ollama_base_url) ||
         System.get_env("CONTROLKEEL_OLLAMA_BASE_URL") ||
-        System.get_env("OLLAMA_HOST")
+        System.get_env("OLLAMA_HOST") ||
+        Map.get(profile, "base_url")
 
     if present?(base_url) do
       model =
         Keyword.get(opts, :model) ||
           System.get_env(@ollama_model_env) ||
-          "qwen2.5:7b"
+          Map.get(profile, "model") ||
+          "gemma4:e4b"
 
       resolution(
         "ollama",
