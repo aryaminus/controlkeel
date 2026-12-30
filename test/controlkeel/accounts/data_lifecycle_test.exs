@@ -426,4 +426,60 @@ defmodule ControlKeel.Accounts.DataLifecycleTest do
       assert kept.actor_identifier =~ "erased-user-"
     end
   end
+
+  describe "NHI exact-match erasure & Art.15 export (#335 B2/B5/B6)" do
+    test "anonymizes exact/prefixed NHI actors without clobbering substring-overlapping emails and includes them in export" do
+      %{org: org, owner: owner} = org_with_owner("nhi-exact-org")
+      {:ok, alice} = Accounts.create_user(%{email: "al@example.com"})
+      {:ok, _, raw} = Accounts.invite_member(alice.id, org.id, role: "member")
+      {:ok, _} = Accounts.accept_invitation(raw, alice.id)
+
+      ws = ControlKeel.MissionFixtures.workspace_fixture(%{org_id: org.id})
+
+      {:ok, %{service_account: sa}} =
+        ControlKeel.Platform.create_service_account(ws.id, %{"name" => "bot"})
+
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      e_exact =
+        Repo.insert!(%ControlKeel.Platform.NhiAuditEvent{
+          service_account_id: sa.id,
+          event_type: "created",
+          actor: "al@example.com",
+          occurred_at: now
+        })
+
+      e_web =
+        Repo.insert!(%ControlKeel.Platform.NhiAuditEvent{
+          service_account_id: sa.id,
+          event_type: "rotated",
+          actor: "web:al@example.com",
+          occurred_at: now
+        })
+
+      e_other =
+        Repo.insert!(%ControlKeel.Platform.NhiAuditEvent{
+          service_account_id: sa.id,
+          event_type: "rotated",
+          actor: "pal@example.com",
+          occurred_at: now
+        })
+
+      {:ok, export} = DataLifecycle.export_user_data(alice.id)
+      exported_ids = Enum.map(export.audit_trail.nhi_events, & &1.id) |> MapSet.new()
+      assert MapSet.member?(exported_ids, e_exact.id)
+      assert MapSet.member?(exported_ids, e_web.id)
+      refute MapSet.member?(exported_ids, e_other.id)
+
+      assert {:ok, stats} = DataLifecycle.delete_user(alice.id)
+      assert stats.nhi_events == 2
+      assert Repo.get!(ControlKeel.Platform.NhiAuditEvent, e_exact.id).actor =~ "erased-user-"
+      assert Repo.get!(ControlKeel.Platform.NhiAuditEvent, e_web.id).actor =~ "erased-user-"
+      assert Repo.get!(ControlKeel.Platform.NhiAuditEvent, e_other.id).actor == "pal@example.com"
+
+      # B6: delete_org returns integer count for identity_providers_deleted
+      assert {:ok, org_stats} = DataLifecycle.delete_org(org.id, owner.id)
+      assert is_integer(org_stats.identity_providers_deleted)
+    end
+  end
 end
