@@ -32,6 +32,7 @@ defmodule ControlKeel.Authz.Scopes do
     regression:write
     reviews:read
     reviews:write
+    review:write
     review:respond
     route:read
     service_accounts:read
@@ -54,8 +55,7 @@ defmodule ControlKeel.Authz.Scopes do
   @aliases %{
     "finding:read" => "findings:read",
     "finding:write" => "findings:write",
-    "review:read" => "reviews:read",
-    "review:write" => "reviews:write"
+    "review:read" => "reviews:read"
   }
 
   @valid_set MapSet.new(@canonical_scopes ++ Map.keys(@aliases))

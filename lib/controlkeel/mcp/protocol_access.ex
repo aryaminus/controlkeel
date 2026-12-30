@@ -196,9 +196,7 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
     if "admin" in scopes or "*" in scopes do
       @protocol_scopes
     else
-      scopes
-      |> Enum.filter(&(&1 in @protocol_scopes))
-      |> Enum.uniq()
+      Enum.filter(@protocol_scopes, &ControlKeel.Authz.Scopes.matches?(scopes, &1))
     end
   end
 

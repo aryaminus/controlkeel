@@ -88,6 +88,7 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     ck_mcp_discover
     ck_observability
     ck_result_peek
+    ck_review_feedback
     ck_rollback
     ck_session
     ck_session_digest

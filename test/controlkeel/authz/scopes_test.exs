@@ -23,10 +23,30 @@ defmodule ControlKeel.Authz.ScopesTest do
     assert Scopes.matches?(["finding:write"], "findings:write")
     assert Scopes.matches?(["findings:write"], "finding:write")
     assert Scopes.matches?(["review:read"], "reviews:read")
-    assert Scopes.matches?(["reviews:write"], "review:write")
+    # Submission-only review:write must NOT satisfy reviews:write (decision/respond)
+    refute Scopes.matches?(["review:write"], "reviews:write")
     assert Scopes.matches?(["admin"], "webhooks:write")
     assert Scopes.matches?(["*"], "policy_sets:write")
     refute Scopes.matches?(["context:read"], "findings:write")
+  end
+
+  test "ProtocolAccess grants hosted finding:write for canonical findings:write accounts" do
+    workspace = workspace_fixture()
+
+    {:ok, %{service_account: account}} =
+      Platform.create_service_account(workspace.id, %{
+        "name" => "canonical-findings-sa",
+        "scopes" => ["mcp:access", "findings:write"]
+      })
+
+    assert {:ok, granted, _resource} =
+             ControlKeel.Mcp.ProtocolAccess.grant_scopes(
+               account,
+               "mcp:access finding:write",
+               "mcp"
+             )
+
+    assert "finding:write" in granted
   end
 
   test "ServiceAccount changeset rejects unknown scopes" do
