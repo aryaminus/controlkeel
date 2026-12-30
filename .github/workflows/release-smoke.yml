@@ -15,10 +15,8 @@ env:
 
 jobs:
   build-linux:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message || '', 'chore(release): bump version to ')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
@@ -38,8 +36,13 @@ jobs:
       - name: Cache Zig installation
         uses: actions/cache@v4
         with:
-          path: /usr/local/zig
-          key: zig-0.15.2-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            /usr/local/zig
+            ~/.cache/burrito
+            ~/Library/Caches/burrito
+            ~/.cache/zig
+          key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
+          restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
       - name: Install Zig 0.15.2
         timeout-minutes: 3
         run: |
@@ -79,10 +82,8 @@ jobs:
           retention-days: 5
 
   build-windows:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message || '', 'chore(release): bump version to ')
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
@@ -102,8 +103,13 @@ jobs:
       - name: Cache Zig installation
         uses: actions/cache@v4
         with:
-          path: /usr/local/zig
-          key: zig-0.15.2-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            /usr/local/zig
+            ~/.cache/burrito
+            ~/Library/Caches/burrito
+            ~/.cache/zig
+          key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
+          restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
       - name: Install Zig 0.15.2
         timeout-minutes: 3
         run: |
@@ -126,9 +132,6 @@ jobs:
           retention-days: 5
 
   build-macos:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message || '', 'chore(release): bump version to ')
     # Pin to macos-15 (Sequoia). macos-latest migrated to macOS 26 on
     # 2026-06-15; Zig 0.15.2 (required by Burrito 1.5.0) cannot link against
     # the macOS 26 SDK — undefined libSystem symbols (_abort, _free,
@@ -138,6 +141,7 @@ jobs:
     # SDK matters. macos-14 has been retired; macos-15 ships the macOS 15 SDK,
     # which Zig 0.15.2 supports.
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
@@ -157,8 +161,13 @@ jobs:
       - name: Cache Zig installation
         uses: actions/cache@v4
         with:
-          path: /usr/local/zig
-          key: zig-0.15.2-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            /usr/local/zig
+            ~/.cache/burrito
+            ~/Library/Caches/burrito
+            ~/.cache/zig
+          key: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mix.lock') }}
+          restore-keys: zig-0.15.2-burrito-${{ runner.os }}-${{ runner.arch }}-
       - name: Install Zig 0.15.2
         timeout-minutes: 3
         run: |
@@ -189,10 +198,8 @@ jobs:
           retention-days: 5
 
   windows-smoke:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message || '', 'chore(release): bump version to ')
     runs-on: windows-2022
+    timeout-minutes: 15
     needs: build-windows
     steps:
       - uses: actions/checkout@v4
@@ -207,11 +214,9 @@ jobs:
           ./scripts/release_smoke.ps1 -BinaryPath (Resolve-Path "release_stage/raw/windows/controlkeel-windows-x86_64.exe")
 
   package-release-candidate:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      startsWith(github.event.head_commit.message || '', 'chore(release): bump version to ')
     needs: [build-linux, build-windows, build-macos, windows-smoke]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
@@ -226,8 +231,8 @@ jobs:
             _build
             ~/.hex
             ~/.mix
-          key: ${{ runner.os }}-release-packaging-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-release-packaging-
+          key: ${{ runner.os }}-release-smoke-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-release-smoke-
       - run: mix deps.get
       - uses: actions/download-artifact@v4
         with:

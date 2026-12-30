@@ -216,8 +216,9 @@ jobs:
           MAC_INTEL_SHA=$(awk '$2 ~ /(^|\/)controlkeel-macos-x86_64\.tar\.gz$/ {print $1; exit}' /tmp/release-metadata/controlkeel-checksums.txt)
           MAC_ARM_SHA=$(awk '$2 ~ /(^|\/)controlkeel-macos-arm64\.tar\.gz$/ {print $1; exit}' /tmp/release-metadata/controlkeel-checksums.txt)
           LINUX_SHA=$(awk '$2 ~ /(^|\/)controlkeel-linux-x86_64\.tar\.gz$/ {print $1; exit}' /tmp/release-metadata/controlkeel-checksums.txt)
+          LINUX_ARM_SHA=$(awk '$2 ~ /(^|\/)controlkeel-linux-arm64\.tar\.gz$/ {print $1; exit}' /tmp/release-metadata/controlkeel-checksums.txt)
 
-          if [ -z "${MAC_INTEL_SHA}" ] || [ -z "${MAC_ARM_SHA}" ] || [ -z "${LINUX_SHA}" ]; then
+          if [ -z "${MAC_INTEL_SHA}" ] || [ -z "${MAC_ARM_SHA}" ] || [ -z "${LINUX_SHA}" ] || [ -z "${LINUX_ARM_SHA}" ]; then
             echo "Missing one or more Homebrew checksums; refusing to publish formula with empty sha256 values." >&2
             exit 1
           fi
@@ -240,8 +241,13 @@ jobs:
             end
 
             on_linux do
-              url "${BASE_URL}/controlkeel-linux-x86_64.tar.gz"
-              sha256 "${LINUX_SHA}"
+              if Hardware::CPU.arm?
+                url "${BASE_URL}/controlkeel-linux-arm64.tar.gz"
+                sha256 "${LINUX_ARM_SHA}"
+              else
+                url "${BASE_URL}/controlkeel-linux-x86_64.tar.gz"
+                sha256 "${LINUX_SHA}"
+              end
             end
 
             def install
@@ -272,6 +278,7 @@ jobs:
   publish-npm:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -305,24 +312,11 @@ jobs:
         with:
           name: release-candidate-dist
           path: dist
-      - uses: erlef/setup-beam@v1
-        with:
-          elixir-version: "1.19.5"
-          otp-version: "27.3.4.3"
-      - name: Cache Mix deps
-        uses: actions/cache@v4
-        with:
-          path: |
-            deps
-            _build
-            ~/.hex
-            ~/.mix
-          key: ${{ runner.os }}-mix-release-npm-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-mix-release-npm-
-      - name: Export adapter release bundles
+      - name: Unpack adapter release bundles from release candidate
         run: |
-          mix deps.get
-          mix run scripts/export_release_bundles.exs
+          mkdir -p controlkeel/dist/opencode-native controlkeel/dist/pi-native
+          tar -xzf dist/controlkeel-opencode-native.tgz -C controlkeel/dist/opencode-native
+          tar -xzf dist/controlkeel-pi-native.tgz -C controlkeel/dist/pi-native
       - name: Publish OpenCode adapter package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
