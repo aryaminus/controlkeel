@@ -3,6 +3,7 @@ defmodule ControlKeel.Project.Root do
 
   @markers [
     ".git",
+    "controlkeel/project.json",
     "mix.exs",
     "pyproject.toml",
     "setup.py",
@@ -43,6 +44,39 @@ defmodule ControlKeel.Project.Root do
   def project_root?(path \\ File.cwd!()) do
     resolve(path)
     |> has_project_marker?()
+  end
+
+  def vcs_or_build_root?(path \\ File.cwd!()) do
+    root = resolve(path)
+    Enum.any?(@markers -- ["controlkeel/project.json"], &File.exists?(Path.join(root, &1)))
+  end
+
+  def bound_project?(path \\ File.cwd!()) do
+    root = resolve(path)
+    File.exists?(Path.join([root, "controlkeel", "project.json"]))
+  end
+
+  def home_dir?(path) when is_binary(path) do
+    resolved = path |> normalize_start_path() |> realpath()
+
+    filesystem_root?(resolved) or
+      Enum.any?(home_candidates(), fn home ->
+        resolved == home |> Path.expand() |> realpath()
+      end)
+  end
+
+  defp filesystem_root?(path), do: Path.dirname(path) == path
+
+  defp home_candidates do
+    [System.get_env("CONTROLKEEL_HOME"), System.get_env("HOME"), safe_user_home()]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
+  end
+
+  defp safe_user_home do
+    System.user_home!()
+  rescue
+    _ -> nil
   end
 
   defp normalize_start_path(path) do

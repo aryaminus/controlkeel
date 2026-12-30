@@ -155,6 +155,74 @@ defmodule ControlKeel.CLIRuntimeTest do
     assert {:ok, updated_binding} = Binding.read(tmp_dir)
     assert updated_binding["session_id"] == second.id
     assert updated_binding["workspace_id"] == second.workspace_id
+  end
+
+  test "session list reports uninitialized folders and excludes sessions from other projects", %{
+    tmp_dir: tmp_dir
+  } do
+    uninitialized_dir = Path.join(tmp_dir, "uninitialized")
+    File.mkdir_p!(uninitialized_dir)
+
+    uninitialized_output =
+      capture_io(:stderr, fn ->
+        assert 1 ==
+                 CLI.execute(%{command: :session_list, options: %{}, args: []},
+                   project_root: uninitialized_dir
+                 )
+      end)
+
+    assert uninitialized_output =~ "This folder is not initialized"
+
+    project_a = Path.join(tmp_dir, "proj-a")
+    project_b = Path.join(tmp_dir, "proj-b")
+    File.mkdir_p!(project_a)
+    File.mkdir_p!(project_b)
+
+    {:ok, _b1, :created} =
+      ControlKeel.Project.Local.init(%{"project_name" => "proj-a"}, project_a)
+
+    {:ok, _b2, :created} =
+      ControlKeel.Project.Local.init(%{"project_name" => "proj-b"}, project_b)
+
+    list_a =
+      capture_io(fn ->
+        assert 0 ==
+                 CLI.execute(%{command: :session_list, options: %{}, args: []},
+                   project_root: project_a
+                 )
+      end)
+
+    assert list_a =~ "proj-a"
+    refute list_a =~ "proj-b"
+  end
+
+  test "session list and switch preserve status after switching", %{tmp_dir: tmp_dir} do
+    first = session_fixture(%{title: "First local mission", risk_tier: "low"})
+    second = session_fixture(%{title: "Second local mission", risk_tier: "high"})
+
+    assert {:ok, _binding} =
+             Binding.write(
+               %{
+                 "workspace_id" => first.workspace_id,
+                 "session_id" => first.id,
+                 "agent" => "claude",
+                 "attached_agents" => %{}
+               },
+               tmp_dir
+             )
+
+    _ =
+      capture_io(fn ->
+        assert 0 ==
+                 CLI.execute(
+                   %{
+                     command: :session_switch,
+                     options: %{},
+                     args: [Integer.to_string(second.id)]
+                   },
+                   project_root: tmp_dir
+                 )
+      end)
 
     status_output =
       capture_io(fn ->

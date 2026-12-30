@@ -31,8 +31,8 @@ defmodule ControlKeel.MCP.Tools.CkSession do
     end
   end
 
-  defp dispatch(%{"mode" => "list", "limit" => limit}) do
-    sessions = Mission.list_recent_sessions(limit)
+  defp dispatch(%{"mode" => "list", "limit" => limit, "project_root" => project_root}) do
+    sessions = list_scoped_sessions(limit, project_root)
 
     {:ok,
      %{
@@ -211,4 +211,23 @@ defmodule ControlKeel.MCP.Tools.CkSession do
 
   defp binding_write_mode(%{"bootstrap" => %{"mode" => mode}}), do: String.to_existing_atom(mode)
   defp binding_write_mode(_), do: :project
+
+  defp list_scoped_sessions(limit, project_root)
+       when is_binary(project_root) and project_root != "" do
+    resolved_root = ControlKeel.Project.Root.resolve(project_root)
+
+    Mission.list_recent_sessions(max(limit * 20, 200))
+    |> Enum.filter(fn session ->
+      case get_in(session.metadata || %{}, ["runtime_context", "project_root"]) do
+        nil -> true
+        "" -> true
+        other -> ControlKeel.Project.Root.resolve(other) == resolved_root
+      end
+    end)
+    |> Enum.take(limit)
+  end
+
+  defp list_scoped_sessions(limit, _project_root) do
+    Mission.list_recent_sessions(limit)
+  end
 end

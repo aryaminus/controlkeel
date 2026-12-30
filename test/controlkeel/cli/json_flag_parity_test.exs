@@ -46,8 +46,15 @@ defmodule ControlKeel.CLI.JsonFlagParityTest do
 
   describe "session/sandbox commands honor --json" do
     test "session list --json" do
+      tmp_dir =
+        Path.join(System.tmp_dir!(), "ck-json-parity-#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(tmp_dir)
+      on_exit(fn -> File.rm_rf!(tmp_dir) end)
+
+      {:ok, _binding, :created} = ControlKeel.Project.Local.init(%{}, tmp_dir)
       {:ok, parsed} = CLI.parse(["session", "list", "--json"])
-      output = json_output!(parsed, File.cwd!())
+      output = json_output!(parsed, tmp_dir)
       assert output =~ "sessions"
     end
 

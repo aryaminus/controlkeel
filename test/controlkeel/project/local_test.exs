@@ -117,6 +117,34 @@ defmodule ControlKeel.Project.LocalTest do
     assert File.exists?(Binding.ephemeral_path(project_root))
   end
 
+  test "init and load_or_bootstrap refuse the home directory", %{home_dir: home_dir} do
+    assert {:error, :home_directory_not_allowed} = Local.init(%{}, home_dir)
+    assert {:error, :home_directory_not_allowed} = Local.load_or_bootstrap(home_dir)
+    refute File.exists?(Path.join(home_dir, "controlkeel/project.json"))
+  end
+
+  test "subfolders of an initialized marker-less folder resolve back to the project root", %{
+    tmp_dir: tmp_dir
+  } do
+    project_root = Path.join(tmp_dir, "markerless-init")
+    subfolder = Path.join(project_root, "src/nested")
+    File.mkdir_p!(subfolder)
+    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) == nil
+
+    assert {:ok, _binding, :created} = Local.init(%{}, project_root)
+
+    expected_root = ControlKeel.Project.Root.resolve(project_root)
+    assert ControlKeel.Project.Root.resolve(subfolder) == expected_root
+    assert {:ok, _binding, _session} = Local.load(subfolder)
+    # Does not strand a marker-less init session in a new empty project DB
+    assert ControlKeel.Runtime.Defaults.project_database_path(project_root) == nil
+
+    # If a project DB file already exists, it is honored from subfolders too
+    project_db = Path.join([expected_root, "controlkeel", "controlkeel.db"])
+    File.write!(project_db, "")
+    assert ControlKeel.Runtime.Defaults.project_database_path(subfolder) == project_db
+  end
+
   defp restore_env(key, nil), do: System.delete_env(key)
   defp restore_env(key, value), do: System.put_env(key, value)
 end

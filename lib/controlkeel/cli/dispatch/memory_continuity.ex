@@ -5,12 +5,20 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
   alias ControlKeel.Memory
   alias ControlKeel.Mission
   alias ControlKeel.Project.Binding
+  alias ControlKeel.Project.Local
   alias ControlKeel.Project.Root
   import ControlKeel.CLI, except: [run_command: 2]
 
-  def run_command(%{command: :session_list, options: options}, _project_root) do
-    with {:ok, format} <- effective_cli_format(options) do
-      sessions = Mission.list_recent_sessions(20)
+  def run_command(%{command: :session_list, options: options}, project_root) do
+    with {:ok, format} <- effective_cli_format(options),
+         {:ok, _binding, current_session} <- load_bound_project(project_root) do
+      resolved_root = Root.resolve(project_root)
+
+      sessions =
+        Mission.list_recent_sessions(200)
+        |> Enum.filter(&session_belongs_to_root?(&1, resolved_root, current_session.id))
+        |> ensure_current_session(current_session)
+        |> Enum.take(20)
 
       payload = %{
         "sessions" =>
@@ -89,6 +97,39 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
 
       {:error, reason} ->
         {:error, "Failed to load local project: #{inspect(reason)}"}
+    end
+  end
+
+  defp load_bound_project(project_root) do
+    case Local.load(project_root) do
+      {:ok, binding, session} ->
+        {:ok, binding, session}
+
+      {:error, :not_found} ->
+        {:error, "This folder is not initialized. Run `controlkeel init`."}
+
+      {:error, reason} ->
+        {:error, "Failed to load local project: #{format_cli_error(reason)}"}
+    end
+  end
+
+  defp session_belongs_to_root?(session, resolved_root, current_session_id) do
+    if session.id == current_session_id do
+      true
+    else
+      case get_in(session.metadata || %{}, ["runtime_context", "project_root"]) do
+        nil -> true
+        "" -> true
+        other -> Root.resolve(other) == resolved_root
+      end
+    end
+  end
+
+  defp ensure_current_session(sessions, current_session) do
+    if Enum.any?(sessions, &(&1.id == current_session.id)) do
+      sessions
+    else
+      [current_session | sessions]
     end
   end
 end
