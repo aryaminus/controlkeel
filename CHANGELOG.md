@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.4.46 — 2026-12-30
+
+### What's changed
+
+- Merge pull request #387 from aryaminus/fix/antigravity-mcp-hooks-and-host-detection
+- Merge pull request #386 from aryaminus/ci/release-burrito-cache-arm64-and-fast-ci
+- Merge pull request #385 from aryaminus/chore/prune-dead-code-dups-and-test-slop
+- Merge pull request #384 from aryaminus/perf/mcp-token-cost-and-ollama-gemma4
+- Merge pull request #383 from aryaminus/perf/10x-runtime-db-and-idle-wins
+- Merge pull request #382 from aryaminus/fix/mcp-resources-authz-and-dead-code
+- Merge pull request #381 from aryaminus/ci/parallelize-and-dedup-workflows
+- Merge pull request #380 from aryaminus/perf/seamless-dx-memory-scanner-and-tests
+- Merge pull request #379 from aryaminus/chore/prune-dead-files-components-and-slop
+- Merge pull request #378 from aryaminus/fix/security-redteam-hardening
+- Merge pull request #377 from aryaminus/fix/security-workspace-key-and-a2a
+- Merge pull request #376 from aryaminus/fix/dsar-erasure-followup
+- Merge pull request #388 from aryaminus/fix/pricing-staleness-and-review-findings
+- Merge pull request #374 from aryaminus/chore/deslop-and-dead-code
+- fix: check SQLite adapter for hybrid retrieval, align CostOptimizer units, support both Antigravity IDE paths
+- fix: honor pricing overrides in aliases/fallbacks and keep pgvector default retrieval
+- fix: frontier pricing with anti-staleness fallbacks and resolve all PR review findings
+- fix: repair Antigravity MCP config, hooks contract, and host detection
+- ci: cache Burrito/Zig/npm, fix linux-arm64 Homebrew, drop cold compiles & redundant ecto setup
+- chore(deslop): drop 10 dead functions, dedup optional_integer/3, remove sleeps & test stubs
+- perf(mcp): lean tools/list default, file-slice caps, Ollama/Gemma 4 pricing & eval fixture
+- perf(runtime): eliminate N+1 preloads, LIMIT 0 SQL trips, and idle wakeups
+- fix(security): authorize MCP resources/read, drop dead global queries & sleep
+- ci: parallelize test-postgres, dedup release-npm export, isolate dev cache
+- perf(mcp): short-circuit ck_context compact mode to skip 10 unused queries
+
 ## v0.4.45 — 2026-11-25
 
 ### What's changed
