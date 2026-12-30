@@ -99,7 +99,25 @@ defmodule ControlKeelWeb.AccountController do
   defp refused(conn, message) do
     conn
     |> put_flash(:account_delete, message)
-    |> redirect(to: ~p"/")
+    |> redirect(to: safe_return_path(conn))
+  end
+
+  # When a signed-in user submits `/me/erase` from an org or `/new/org` page,
+  # redirecting back to that same-origin path preserves the one-request
+  # `:account_delete` flash instead of letting the layout-less `/` boot screen
+  # consume it before `restoreLastPath()` navigates away.
+  defp safe_return_path(conn) do
+    with [referer | _] <- Plug.Conn.get_req_header(conn, "referer"),
+         %URI{host: host, path: path} = uri <- URI.parse(referer),
+         true <- is_nil(host) or host == conn.host,
+         true <-
+           is_binary(path) and String.starts_with?(path, "/") and
+             not String.starts_with?(path, "//"),
+         true <- path != "/" do
+      if is_binary(uri.query) and uri.query != "", do: "#{path}?#{uri.query}", else: path
+    else
+      _ -> ~p"/"
+    end
   end
 
   defp sole_owner_copy(user_id) do

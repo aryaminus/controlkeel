@@ -51,8 +51,22 @@ defmodule ControlKeel.Intent.Providers.Ollama do
   end
 
   defp normalize_opts(nil), do: []
-  defp normalize_opts(value) when is_list(value), do: value
-  defp normalize_opts(value) when is_map(value), do: Enum.into(value, [])
+
+  defp normalize_opts(value) when is_list(value) do
+    Enum.flat_map(value, fn
+      {k, v} when is_atom(k) -> [{k, v}]
+      {"base_url", v} -> [{:base_url, v}]
+      {"model", v} -> [{:model, v}]
+      _ -> []
+    end)
+  end
+
+  defp normalize_opts(value) when is_map(value) do
+    value
+    |> Enum.to_list()
+    |> normalize_opts()
+  end
+
   defp normalize_opts(_value), do: []
 
   defp normalize_response({:ok, %Req.Response{status: status} = response})

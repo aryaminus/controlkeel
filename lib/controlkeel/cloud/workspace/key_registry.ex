@@ -77,10 +77,22 @@ defmodule ControlKeel.Cloud.Workspace.KeyRegistry do
         else
           # Re-registration of a live key refreshes timestamps and any explicitly
           # provided metadata without wiping existing org/workspace bindings when
-          # optional fields are omitted (nil).
+          # optional fields are omitted (nil) within the SAME organization.
+          # If org_id changes, preserve org/workspace pairing atomically by
+          # clearing a stale mission_workspace_id from the previous org when no
+          # new workspace_id is supplied.
+          incoming_org = Map.get(base, :org_id)
+          org_changed? = not is_nil(incoming_org) and incoming_org != existing.org_id
+
           refresh_attrs =
-            base
-            |> drop_nil_keys([:name, :org_id, :mission_workspace_id])
+            if org_changed? do
+              base
+              |> drop_nil_keys([:name])
+              |> Map.put_new(:mission_workspace_id, nil)
+            else
+              base
+              |> drop_nil_keys([:name, :org_id, :mission_workspace_id])
+            end
 
           existing
           |> Key.changeset(refresh_attrs)

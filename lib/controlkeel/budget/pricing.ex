@@ -1,19 +1,62 @@
 defmodule ControlKeel.Budget.Pricing do
-  @moduledoc false
+  @moduledoc """
+  Token pricing catalog and cost estimation with anti-staleness fallbacks.
 
+  Lookup precedence:
+  1. Runtime overrides (`Application.get_env(:controlkeel, :pricing_overrides)` or
+     optional JSON file at `CONTROLKEEL_PRICING_FILE`).
+  2. Exact match (or alias) in the built-in catalog.
+  3. Snapshot-stripped / version-normalized match (e.g. `claude-sonnet-4-6-20260514`
+     -> `claude-sonnet-4.6`, `gpt-5.4-2026-08-01` -> `gpt-5.4`).
+  4. Local/Ollama `$0` zero-config fallback (`provider in ["ollama", "local"]`).
+  5. Provider model-family fallback (e.g. future `claude-sonnet-*`, `gpt-5*-mini*`,
+     `gemini-*-flash*`) so newly released model versions do not break budgets.
+  """
+
+  @catalog_updated_at ~D[2026-12-29]
+  @default_stale_days 180
+
+  # All rates are in cents per 1,000,000 tokens (floats supported, e.g. 7.5 = $0.075/1M).
   @models %{
-    {"anthropic", "claude-sonnet-4.6"} => %{input: 300, cached_input: 30, output: 1500},
+    # Anthropic Claude
+    {"anthropic", "claude-opus-5.6"} => %{input: 400, cached_input: 20, output: 2000},
+    {"anthropic", "claude-opus-5.5"} => %{input: 400, cached_input: 20, output: 2000},
+    {"anthropic", "claude-sonnet-5.6"} => %{input: 200, cached_input: 10, output: 1000},
+    {"anthropic", "claude-sonnet-5.5"} => %{input: 200, cached_input: 10, output: 1000},
+    {"anthropic", "claude-haiku-5.5"} => %{input: 10, cached_input: 1, output: 50},
     {"anthropic", "claude-opus-4.8"} => %{input: 500, cached_input: 50, output: 2500},
+    {"anthropic", "claude-opus-4.6"} => %{input: 500, cached_input: 50, output: 2500},
+    {"anthropic", "claude-opus-4.5"} => %{input: 500, cached_input: 50, output: 2500},
+    {"anthropic", "claude-sonnet-4.6"} => %{input: 300, cached_input: 30, output: 1500},
+    {"anthropic", "claude-sonnet-4.5"} => %{input: 300, cached_input: 30, output: 1500},
     {"anthropic", "claude-haiku-4.5"} => %{input: 100, cached_input: 10, output: 500},
     {"anthropic", "claude-haiku-4-5-20251001"} => %{input: 100, cached_input: 10, output: 500},
-    {"openai", "o3"} => %{input: 200, cached_input: 10, output: 800},
-    {"openai", "o4-mini"} => %{input: 110, cached_input: 8, output: 440},
-    {"openai", "gpt-5.4"} => %{input: 250, cached_input: 25, output: 1000},
-    {"openai", "gpt-5.4-mini"} => %{input: 40, cached_input: 4, output: 160},
+    # OpenAI
+    {"openai", "gpt-5.5-pro"} => %{input: 500, cached_input: 50, output: 3000},
+    {"openai", "gpt-5.4"} => %{input: 250, cached_input: 25, output: 1500},
+    {"openai", "gpt-5.4-mini"} => %{input: 75, cached_input: 7.5, output: 450},
+    {"openai", "gpt-5.4-nano"} => %{input: 20, cached_input: 2, output: 125},
+    {"openai", "gpt-5"} => %{input: 125, cached_input: 13, output: 1000},
+    {"openai", "gpt-5-codex"} => %{input: 125, cached_input: 13, output: 1000},
+    {"openai", "gpt-5-mini"} => %{input: 25, cached_input: 3, output: 200},
+    {"openai", "gpt-4.1"} => %{input: 200, cached_input: 50, output: 800},
+    {"openai", "gpt-4.1-mini"} => %{input: 40, cached_input: 10, output: 160},
     {"openai", "gpt-4o-mini"} => %{input: 15, cached_input: 8, output: 60},
-    {"google", "gemini-2.5-pro"} => %{input: 125, cached_input: 13, output: 500},
-    {"google", "gemini-2.5-flash"} => %{input: 15, cached_input: 2, output: 60},
+    {"openai", "o3"} => %{input: 200, cached_input: 50, output: 800},
+    {"openai", "o4-mini"} => %{input: 110, cached_input: 28, output: 440},
+    # Google Gemini
+    {"google", "gemini-3.5-pro"} => %{input: 200, cached_input: 20, output: 1200},
+    {"google", "gemini-3-pro"} => %{input: 200, cached_input: 20, output: 1200},
+    {"google", "gemini-3.5-flash"} => %{input: 50, cached_input: 5, output: 300},
+    {"google", "gemini-3-flash"} => %{input: 50, cached_input: 5, output: 300},
+    {"google", "gemini-3-flash-lite"} => %{input: 10, cached_input: 1, output: 40},
+    {"google", "gemini-2.5-pro"} => %{input: 125, cached_input: 13, output: 1000},
+    {"google", "gemini-2.5-flash"} => %{input: 30, cached_input: 3, output: 250},
     {"google", "gemini-2.5-flash-lite"} => %{input: 10, cached_input: 1, output: 40},
+    # DeepSeek
+    {"deepseek", "deepseek-chat"} => %{input: 27, cached_input: 7, output: 110},
+    {"deepseek", "deepseek-reasoner"} => %{input: 55, cached_input: 14, output: 219},
+    # Local / Ollama ($0)
     {"ollama", "gemma4:e2b"} => %{input: 0, cached_input: 0, output: 0},
     {"ollama", "gemma4:e4b"} => %{input: 0, cached_input: 0, output: 0},
     {"ollama", "gemma4:12b"} => %{input: 0, cached_input: 0, output: 0},
@@ -26,10 +69,23 @@ defmodule ControlKeel.Budget.Pricing do
   @aliases %{
     {"anthropic", "claude sonnet 4.6"} => {"anthropic", "claude-sonnet-4.6"},
     {"anthropic", "claude opus 4.8"} => {"anthropic", "claude-opus-4.8"},
+    {"anthropic", "claude opus 4.6"} => {"anthropic", "claude-opus-4.6"},
     {"anthropic", "claude haiku 4.5"} => {"anthropic", "claude-haiku-4.5"},
+    {"anthropic", "claude sonnet 5.6"} => {"anthropic", "claude-sonnet-5.6"},
+    {"anthropic", "claude opus 5.6"} => {"anthropic", "claude-opus-5.6"},
     {"google", "gemini 2.5 pro"} => {"google", "gemini-2.5-pro"},
-    {"google", "gemini 2.5 flash"} => {"google", "gemini-2.5-flash"}
+    {"google", "gemini 2.5 flash"} => {"google", "gemini-2.5-flash"},
+    {"google", "gemini 3 pro"} => {"google", "gemini-3-pro"},
+    {"google", "gemini 3 flash"} => {"google", "gemini-3-flash"}
   }
+
+  @zero_rate %{input: 0, cached_input: 0, output: 0}
+
+  def catalog_updated_at, do: @catalog_updated_at
+
+  def catalog_stale?(today \\ Date.utc_today(), max_age_days \\ @default_stale_days) do
+    Date.diff(today, @catalog_updated_at) > max_age_days
+  end
 
   def estimate_cost_cents(provider, model, counts) when is_map(counts) do
     case fetch_model(provider, model) do
@@ -51,7 +107,9 @@ defmodule ControlKeel.Budget.Pricing do
   end
 
   def supported_models do
-    Enum.map(@models, fn {{provider, model}, pricing} ->
+    merged = Map.merge(@models, runtime_overrides())
+
+    Enum.map(merged, fn {{provider, model}, pricing} ->
       %{"provider" => provider, "model" => model, "pricing" => pricing}
     end)
   end
@@ -85,23 +143,194 @@ defmodule ControlKeel.Budget.Pricing do
     provider = normalize(provider)
     model = normalize(model)
 
-    key =
-      case Map.get(@aliases, {provider, model}) do
-        nil -> {provider, model}
-        resolved -> resolved
-      end
-
-    case Map.fetch(@models, key) do
-      {:ok, pricing} ->
-        {:ok, pricing}
-
-      :error when provider in ["ollama", "local"] and model != "" ->
-        {:ok, %{input: 0, cached_input: 0, output: 0}}
-
-      :error ->
+    cond do
+      provider == "" or model == "" ->
         {:error, :unknown_model}
+
+      true ->
+        overrides = runtime_overrides()
+        catalog = Map.merge(@models, overrides)
+
+        with :error <- fetch_exact_or_alias(catalog, provider, model),
+             :error <- fetch_normalized_variant(catalog, provider, model),
+             :error <- fetch_local_or_family_fallback(provider, model) do
+          {:error, :unknown_model}
+        end
     end
   end
+
+  defp fetch_exact_or_alias(catalog, provider, model) do
+    key = Map.get(@aliases, {provider, model}, {provider, model})
+    Map.fetch(catalog, key)
+  end
+
+  defp fetch_normalized_variant(catalog, provider, model) do
+    stripped = strip_snapshot_suffix(model)
+    dotted = normalize_version_dots(stripped)
+
+    Enum.find_value([stripped, dotted], :error, fn candidate ->
+      if candidate != model do
+        case fetch_exact_or_alias(catalog, provider, candidate) do
+          {:ok, pricing} -> {:ok, pricing}
+          :error -> nil
+        end
+      end
+    end)
+  end
+
+  defp fetch_local_or_family_fallback(provider, _model) when provider in ["ollama", "local"] do
+    {:ok, @zero_rate}
+  end
+
+  defp fetch_local_or_family_fallback("anthropic", model) do
+    cond do
+      String.starts_with?(model, "claude-opus-") ->
+        {:ok, Map.fetch!(@models, {"anthropic", "claude-opus-4.6"})}
+
+      String.starts_with?(model, "claude-sonnet-") ->
+        {:ok, Map.fetch!(@models, {"anthropic", "claude-sonnet-4.6"})}
+
+      String.starts_with?(model, "claude-haiku-") ->
+        {:ok, Map.fetch!(@models, {"anthropic", "claude-haiku-4.5"})}
+
+      true ->
+        :error
+    end
+  end
+
+  defp fetch_local_or_family_fallback("openai", model) do
+    cond do
+      String.starts_with?(model, "gpt-5") and String.contains?(model, "nano") ->
+        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4-nano"})}
+
+      String.starts_with?(model, "gpt-5") and String.contains?(model, "mini") ->
+        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4-mini"})}
+
+      String.starts_with?(model, "gpt-5") and String.contains?(model, "pro") ->
+        {:ok, Map.fetch!(@models, {"openai", "gpt-5.5-pro"})}
+
+      String.starts_with?(model, "gpt-5") ->
+        {:ok, Map.fetch!(@models, {"openai", "gpt-5.4"})}
+
+      String.starts_with?(model, "o4-mini") ->
+        {:ok, Map.fetch!(@models, {"openai", "o4-mini"})}
+
+      String.starts_with?(model, "o3") ->
+        {:ok, Map.fetch!(@models, {"openai", "o3"})}
+
+      true ->
+        :error
+    end
+  end
+
+  defp fetch_local_or_family_fallback("google", model) do
+    cond do
+      String.starts_with?(model, "gemini-") and String.contains?(model, "flash-lite") ->
+        {:ok, Map.fetch!(@models, {"google", "gemini-3-flash-lite"})}
+
+      String.starts_with?(model, "gemini-") and String.contains?(model, "flash") ->
+        {:ok, Map.fetch!(@models, {"google", "gemini-3-flash"})}
+
+      String.starts_with?(model, "gemini-") and String.contains?(model, "pro") ->
+        {:ok, Map.fetch!(@models, {"google", "gemini-3-pro"})}
+
+      true ->
+        :error
+    end
+  end
+
+  defp fetch_local_or_family_fallback("deepseek", model) do
+    cond do
+      String.starts_with?(model, "deepseek-reasoner") or String.starts_with?(model, "deepseek-r") ->
+        {:ok, Map.fetch!(@models, {"deepseek", "deepseek-reasoner"})}
+
+      String.starts_with?(model, "deepseek-") ->
+        {:ok, Map.fetch!(@models, {"deepseek", "deepseek-chat"})}
+
+      true ->
+        :error
+    end
+  end
+
+  defp fetch_local_or_family_fallback(_provider, _model), do: :error
+
+  defp strip_snapshot_suffix(model) do
+    model
+    |> String.replace(~r/-(?:20\d{2}-?\d{2}-?\d{2}|preview(?:-[a-z0-9-]+)?|latest)$/, "")
+    |> String.replace(~r/:latest$/, "")
+  end
+
+  # Converts hyphenated major-minor versions like `claude-sonnet-4-6` -> `claude-sonnet-4.6`.
+  defp normalize_version_dots(model) do
+    String.replace(model, ~r/-(\d+)-(\d+)$/, "-\\1.\\2")
+  end
+
+  defp runtime_overrides do
+    env_overrides = load_override_file(System.get_env("CONTROLKEEL_PRICING_FILE"))
+    app_overrides = normalize_override_map(Application.get_env(:controlkeel, :pricing_overrides))
+    Map.merge(env_overrides, app_overrides)
+  end
+
+  defp load_override_file(nil), do: %{}
+  defp load_override_file(""), do: %{}
+
+  defp load_override_file(path) when is_binary(path) do
+    case File.read(path) do
+      {:ok, raw} ->
+        case Jason.decode(raw) do
+          {:ok, decoded} when is_map(decoded) -> normalize_override_map(decoded)
+          _ -> %{}
+        end
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp normalize_override_map(overrides) when is_map(overrides) do
+    Enum.reduce(overrides, %{}, fn
+      {{provider, model}, rates}, acc when is_binary(provider) and is_binary(model) ->
+        case normalize_rates(rates) do
+          {:ok, normalized} -> Map.put(acc, {normalize(provider), normalize(model)}, normalized)
+          :error -> acc
+        end
+
+      {key, rates}, acc when is_binary(key) ->
+        case String.split(key, "/", parts: 2) do
+          [provider, model] ->
+            case normalize_rates(rates) do
+              {:ok, normalized} ->
+                Map.put(acc, {normalize(provider), normalize(model)}, normalized)
+
+              :error ->
+                acc
+            end
+
+          _ ->
+            acc
+        end
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp normalize_override_map(_), do: %{}
+
+  defp normalize_rates(rates) when is_map(rates) do
+    input = rates[:input] || rates["input"]
+    output = rates[:output] || rates["output"]
+    cached = rates[:cached_input] || rates["cached_input"] || 0
+
+    if is_number(input) and input >= 0 and is_number(output) and output >= 0 and
+         is_number(cached) and cached >= 0 do
+      {:ok, %{input: input, cached_input: cached, output: output}}
+    else
+      :error
+    end
+  end
+
+  defp normalize_rates(_), do: :error
 
   defp per_million_cost(0, _rate), do: 0
 
@@ -115,4 +344,6 @@ defmodule ControlKeel.Budget.Pricing do
     |> String.trim()
     |> String.downcase()
   end
+
+  defp normalize(_), do: ""
 end
