@@ -1274,6 +1274,9 @@ defmodule ControlKeel.Skills.Exporter do
         :cursor_followup ->
           ~S|printf '{"followup_message":"ControlKeel recorded %s blocked finding(s) for this project. Review them with ck_context before treating the work as done."}\n' "$blocked"|
 
+        :antigravity ->
+          ~S|printf '{"decision":"continue","reason":"ControlKeel has %s blocked finding(s) for this project. Review them with ck_context or the findings page before treating the work as done."}\n' "$blocked"|
+
         :system_message ->
           ~S|printf '{"systemMessage":"ControlKeel has %s blocked finding(s) for this project. Review them with ck_context or the findings page before treating the work as done."}\n' "$blocked"|
       end
@@ -1287,11 +1290,11 @@ defmodule ControlKeel.Skills.Exporter do
     host_session=""
 
     if command -v jq >/dev/null 2>&1; then
-      continuing=$(printf '%s' "$input" | jq -r 'if (.stop_hook_active == true) or ((.loop_count // 0) > 0) then "true" else "false" end' 2>/dev/null || printf 'false')
-      host_session=$(printf '%s' "$input" | jq -r '.session_id // .conversation_id // empty' 2>/dev/null || printf '')
+      continuing=$(printf '%s' "$input" | jq -r 'if (.stop_hook_active == true) or (.continuationActive == true) or ((.loop_count // 0) > 0) then "true" else "false" end' 2>/dev/null || printf 'false')
+      host_session=$(printf '%s' "$input" | jq -r '.session_id // .conversation_id // .conversationId // empty' 2>/dev/null || printf '')
     elif command -v python3 >/dev/null 2>&1; then
-      continuing=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print('true' if d.get('stop_hook_active') or (d.get('loop_count') or 0) > 0 else 'false')" 2>/dev/null || printf 'false')
-      host_session=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('session_id') or d.get('conversation_id') or '')" 2>/dev/null || printf '')
+      continuing=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print('true' if d.get('stop_hook_active') or d.get('continuationActive') or (d.get('loop_count') or 0) > 0 else 'false')" 2>/dev/null || printf 'false')
+      host_session=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('session_id') or d.get('conversation_id') or d.get('conversationId') or '')" 2>/dev/null || printf '')
     fi
 
     [ "$continuing" = "false" ] || exit 0
@@ -1445,6 +1448,9 @@ defmodule ControlKeel.Skills.Exporter do
 
         :copilot ->
           ~S|{"permissionDecision":"deny","permissionDecisionReason":$r}|
+
+        :antigravity ->
+          ~S|{"decision":"deny","reason":$r}|
       end
 
     {deny, warn, unavailable, allow} =
@@ -1464,6 +1470,10 @@ defmodule ControlKeel.Skills.Exporter do
         :copilot ->
           {~S|'{"permissionDecision":"deny","permissionDecisionReason":"ControlKeel blocked this shell command. Review ck_validate findings before retrying."}'|,
            nil, nil, nil}
+
+        :antigravity ->
+          {~S|'{"decision":"deny","reason":"ControlKeel blocked this shell command. Review ck_validate findings before retrying."}'|,
+           nil, nil, nil}
       end
 
     emit = fn
@@ -1481,16 +1491,17 @@ defmodule ControlKeel.Skills.Exporter do
 
     if command -v jq >/dev/null 2>&1; then
       command_text=$(printf '%s' "$input" | jq -r '
-        (.tool_input.command // .command // .input.command //
+        (.tool_input.command // .toolCall.args.CommandLine // .toolCall.args.command // .command // .input.command //
           (if ((.toolName // "") | test("^(bash|shell|powershell)$")) then
             ((.toolArgs // "{}") | (try fromjson catch {}) | .command)
           else empty end)) // empty' 2>/dev/null)
-      host_session=$(printf '%s' "$input" | jq -r '.session_id // .conversation_id // .sessionId // empty' 2>/dev/null)
+      host_session=$(printf '%s' "$input" | jq -r '.session_id // .conversation_id // .conversationId // .sessionId // empty' 2>/dev/null)
     elif command -v python3 >/dev/null 2>&1; then
       command_text=$(printf '%s' "$input" | python3 -c "
     import sys, json
     d = json.load(sys.stdin)
-    c = (d.get('tool_input') or {}).get('command') or d.get('command') or (d.get('input') or {}).get('command')
+    tc_args = (d.get('toolCall') or {}).get('args') or {}
+    c = (d.get('tool_input') or {}).get('command') or tc_args.get('CommandLine') or tc_args.get('command') or d.get('command') or (d.get('input') or {}).get('command')
     if not c and str(d.get('toolName', '')) in ('bash', 'shell', 'powershell'):
         try:
             c = json.loads(d.get('toolArgs') or '{}').get('command')
@@ -1498,7 +1509,7 @@ defmodule ControlKeel.Skills.Exporter do
             c = None
     print(c or '')
     " 2>/dev/null)
-      host_session=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('session_id') or d.get('conversation_id') or d.get('sessionId') or '')" 2>/dev/null)
+      host_session=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('session_id') or d.get('conversation_id') or d.get('conversationId') or d.get('sessionId') or '')" 2>/dev/null)
     fi
 
     if [ -z "$command_text" ] || ck_readonly_command "$command_text"; then
@@ -4554,13 +4565,15 @@ defmodule ControlKeel.Skills.Exporter do
 
   def antigravity_hook_scripts do
     [
-      {"ck-validate-shell.sh", &shell_gate_hook_contents/0},
-      {"ck-stop.sh", &stop_hook_contents/0}
+      {"ck-validate-shell.sh", fn -> shell_gate_hook_contents(:antigravity) end},
+      {"ck-stop.sh", fn -> stop_hook_contents(:antigravity) end}
     ]
   end
 
   # One named group so attach can replace ControlKeel's entries without
   # touching other groups in the workspace `hooks.json`.
+  # Per Antigravity's hooks.json contract, PreToolUse is grouped with matcher/hooks
+  # while Stop is a flat list of handler objects.
   def antigravity_hooks_manifest do
     %{
       "controlkeel-governance" => %{
@@ -4578,13 +4591,9 @@ defmodule ControlKeel.Skills.Exporter do
         ],
         "Stop" => [
           %{
-            "hooks" => [
-              %{
-                "type" => "command",
-                "command" => repo_hook_command(".agents/hooks/ck-stop.sh"),
-                "timeout" => 10
-              }
-            ]
+            "type" => "command",
+            "command" => repo_hook_command(".agents/hooks/ck-stop.sh"),
+            "timeout" => 10
           }
         ]
       }
@@ -4592,11 +4601,7 @@ defmodule ControlKeel.Skills.Exporter do
   end
 
   def antigravity_mcp_config(project_root, opts) do
-    %{
-      "mcpServers" => %{
-        "controlkeel" => mcp_payload(project_root, opts)
-      }
-    }
+    mcp_payload(project_root, opts)
   end
 
   def antigravity_rules_contents do

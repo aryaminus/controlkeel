@@ -1551,9 +1551,27 @@ defmodule ControlKeel.SkillsTest do
     refute File.exists?(Path.join(tmp_dir, "GEMINI.md"))
     assert File.exists?(Path.join(tmp_dir, "AGENTS.md"))
 
-    hooks = tmp_dir |> Path.join(".agents/hooks.json") |> File.read!()
-    refute hooks =~ "controlkeel hook"
-    refute hooks =~ "PostToolUse"
+    hooks_raw = tmp_dir |> Path.join(".agents/hooks.json") |> File.read!()
+    refute hooks_raw =~ "controlkeel hook"
+    refute hooks_raw =~ "PostToolUse"
+
+    hooks = Jason.decode!(hooks_raw)
+    stop_handlers = get_in(hooks, ["controlkeel-governance", "Stop"])
+    assert [%{"type" => "command", "command" => stop_cmd}] = stop_handlers
+    assert stop_cmd =~ "ck-stop.sh"
+
+    mcp = tmp_dir |> Path.join(".agents/mcp_config.json") |> File.read!() |> Jason.decode!()
+    assert is_binary(get_in(mcp, ["mcpServers", "controlkeel", "command"]))
+    assert is_list(get_in(mcp, ["mcpServers", "controlkeel", "args"]))
+    assert get_in(mcp, ["mcpServers", "controlkeel", "mcpServers"]) == nil
+
+    shell_hook = File.read!(Path.join(tmp_dir, ".agents/hooks/ck-validate-shell.sh"))
+    assert shell_hook =~ ".toolCall.args.CommandLine"
+    assert shell_hook =~ ~s("decision":"deny")
+
+    stop_hook = File.read!(Path.join(tmp_dir, ".agents/hooks/ck-stop.sh"))
+    assert stop_hook =~ "continuationActive"
+    assert stop_hook =~ ~s("decision":"continue")
   end
 
   test "runtime targets with project scope return unsupported_install instead of crashing", %{

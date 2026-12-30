@@ -12,6 +12,8 @@ defmodule ControlKeel.CLI.SetupAdvisor do
     "opencode",
     "claude-code",
     "codex-cli",
+    "antigravity-cli",
+    "antigravity-ide",
     "cursor",
     "windsurf",
     "cline",
@@ -197,6 +199,27 @@ defmodule ControlKeel.CLI.SetupAdvisor do
 
   defp host_presence("pi", _agent) do
     detect_directory(Path.join(user_home(), ".pi"), "config")
+  end
+
+  defp host_presence("antigravity-cli", _agent) do
+    case System.find_executable("agy") do
+      path when is_binary(path) ->
+        %{reason: "command", path: path}
+
+      nil ->
+        detect_directory(Path.join([user_home(), ".gemini", "antigravity-cli"]), "config")
+    end
+  end
+
+  defp host_presence("antigravity-ide", _agent) do
+    ide_dir = Path.join([user_home(), ".gemini", "antigravity-ide"])
+    app_dir = Path.join([user_home(), ".gemini", "antigravity"])
+
+    cond do
+      File.dir?(ide_dir) -> %{reason: "config", path: ide_dir}
+      File.dir?(app_dir) -> %{reason: "config", path: app_dir}
+      true -> %{reason: nil, path: nil}
+    end
   end
 
   defp host_presence(_id, %{executable_path: path}) when is_binary(path) do

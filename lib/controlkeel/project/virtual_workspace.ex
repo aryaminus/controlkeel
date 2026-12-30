@@ -98,14 +98,15 @@ defmodule ControlKeel.Project.VirtualWorkspace do
   defp take_within_byte_budget(lines, max_bytes) do
     {acc, _bytes, truncated} =
       Enum.reduce_while(lines, {[], 0, false}, fn line, {acc, used, _trunc} ->
-        size = byte_size(line) + 1
+        sep = if acc == [], do: 0, else: 1
+        size = byte_size(line) + sep
 
         cond do
           used + size <= max_bytes ->
             {:cont, {[line | acc], used + size, false}}
 
           acc == [] ->
-            {:halt, {[binary_part(line, 0, min(byte_size(line), max_bytes))], max_bytes, true}}
+            {:halt, {[truncate_utf8_bytes(line, max_bytes)], max_bytes, true}}
 
           true ->
             {:halt, {acc, used, true}}
@@ -113,6 +114,23 @@ defmodule ControlKeel.Project.VirtualWorkspace do
       end)
 
     {Enum.reverse(acc), truncated}
+  end
+
+  defp truncate_utf8_bytes(binary, max_bytes) when byte_size(binary) <= max_bytes, do: binary
+  defp truncate_utf8_bytes(_binary, max_bytes) when max_bytes <= 0, do: ""
+
+  defp truncate_utf8_bytes(binary, max_bytes) do
+    candidate = binary_part(binary, 0, max_bytes)
+
+    if String.valid?(candidate) do
+      candidate
+    else
+      # Back up at most 3 bytes to land on a valid UTF-8 codepoint boundary.
+      Enum.find_value(1..min(3, max_bytes), "", fn offset ->
+        slice = binary_part(binary, 0, max_bytes - offset)
+        if String.valid?(slice), do: slice
+      end)
+    end
   end
 
   def find(session_id, query, opts \\ []) when is_integer(session_id) and is_binary(query) do

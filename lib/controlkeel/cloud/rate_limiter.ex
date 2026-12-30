@@ -91,8 +91,9 @@ defmodule ControlKeel.Cloud.RateLimiter do
   # ── GenServer ──────────────────────────────────────────────────────
 
   @max_buckets 10_000
+  @max_namespace_buckets 2_500
   @prune_interval_ms 60_000
-  @idle_ttl_ms 300_000
+  @min_idle_ttl_ms 300_000
 
   @impl true
   def init(_opts) do
@@ -119,10 +120,13 @@ defmodule ControlKeel.Cloud.RateLimiter do
 
   defp prune_idle_buckets(now_ms) do
     if :ets.whereis(@table) != :undefined do
-      cutoff = now_ms - @idle_ttl_ms
+      # Support both 4-tuple `{key, tokens, last_ms, expires_at_ms}` and legacy
+      # 3-tuple `{key, tokens, last_ms}` rows so upgrades never crash.
+      legacy_cutoff = now_ms - @min_idle_ttl_ms
 
       :ets.select_delete(@table, [
-        {{:"$1", :"$2", :"$3"}, [{:<, :"$3", cutoff}], [true]}
+        {{:"$1", :"$2", :"$3", :"$4"}, [{:<, :"$4", now_ms}], [true]},
+        {{:"$1", :"$2", :"$3"}, [{:<, :"$3", legacy_cutoff}], [true]}
       ])
     end
 
@@ -132,26 +136,29 @@ defmodule ControlKeel.Cloud.RateLimiter do
   # ── Token-bucket math ──────────────────────────────────────────────
 
   defp do_hit(key, burst, refill, now_ms) do
+    ttl_ms = bucket_ttl_ms(burst, refill)
+
     case :ets.lookup(@table, key) do
       [] ->
-        if :ets.info(@table, :size) >= @max_buckets do
+        if :ets.info(@table, :size) >= @max_buckets or namespace_full?(key) do
           prune_idle_buckets(now_ms)
         end
 
-        if :ets.info(@table, :size) >= @max_buckets do
+        if :ets.info(@table, :size) >= @max_buckets or namespace_full?(key) do
           {:error, :rate_limited, 1}
         else
-          # First request from this workspace: hand out a burst-1 bucket.
-          :ets.insert(@table, {key, burst - 1, now_ms})
+          # First request from this key: hand out a burst-1 bucket.
+          :ets.insert(@table, {key, burst - 1, now_ms, now_ms + ttl_ms})
           :ok
         end
 
-      [{^key, tokens, last_ms}] ->
+      [entry] ->
+        {tokens, last_ms} = extract_tokens_and_last(entry)
         elapsed_s = max(now_ms - last_ms, 0) / 1000
         refilled = min(burst, tokens + elapsed_s * refill)
 
         if refilled >= 1 do
-          :ets.insert(@table, {key, refilled - 1, now_ms})
+          :ets.insert(@table, {key, refilled - 1, now_ms, now_ms + ttl_ms})
           :ok
         else
           retry_after = max(ceil_div(1 - refilled, refill), 1)
@@ -159,6 +166,40 @@ defmodule ControlKeel.Cloud.RateLimiter do
         end
     end
   end
+
+  defp extract_tokens_and_last({_key, tokens, last_ms, _expires_at}), do: {tokens, last_ms}
+  defp extract_tokens_and_last({_key, tokens, last_ms}), do: {tokens, last_ms}
+
+  # Keep a bucket at least until it would fully refill from 0 -> burst, so slow
+  # refill surfaces (e.g. device-code lookup at 0.01 tokens/s) cannot reset early.
+  defp bucket_ttl_ms(burst, refill) when is_number(refill) and refill > 0 do
+    refill_ms = ceil(burst / refill * 1000)
+    max(@min_idle_ttl_ms, refill_ms)
+  end
+
+  defp bucket_ttl_ms(_burst, _refill), do: @min_idle_ttl_ms
+
+  # Partition capacity by key namespace so attacker-controlled lookup keys on
+  # one surface (e.g. {:device_code, ...}) cannot exhaust buckets for unrelated
+  # tenants or surfaces.
+  defp namespace_full?(key) do
+    case key_namespace(key) do
+      nil ->
+        false
+
+      ns ->
+        count =
+          :ets.select_count(@table, [
+            {{{ns, :_}, :_, :_, :_}, [], [true]},
+            {{{ns, :_}, :_, :_}, [], [true]}
+          ])
+
+        count >= @max_namespace_buckets
+    end
+  end
+
+  defp key_namespace({ns, _}) when is_atom(ns) or is_binary(ns), do: ns
+  defp key_namespace(_), do: nil
 
   defp ceil_div(_, 0), do: 1
 
