@@ -1,5 +1,5 @@
 defmodule ControlKeel.Ops.HostingCostTest do
-  use ControlKeel.DataCase
+  use ExUnit.Case, async: true
 
   alias ControlKeel.Ops.HostingCost
 

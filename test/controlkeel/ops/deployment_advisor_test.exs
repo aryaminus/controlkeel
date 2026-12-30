@@ -1,5 +1,5 @@
 defmodule ControlKeel.Ops.DeploymentAdvisorTest do
-  use ControlKeel.DataCase
+  use ExUnit.Case, async: true
 
   alias ControlKeel.Ops.DeploymentAdvisor, as: Advisor
 

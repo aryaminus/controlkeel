@@ -609,12 +609,6 @@ defmodule ControlKeel.Mission do
     end)
   end
 
-  def update_finding(%Finding{} = finding, attrs) do
-    finding
-    |> Finding.changeset(attrs)
-    |> Repo.update()
-  end
-
   def create_invocation(attrs) do
     %Invocation{}
     |> Invocation.changeset(attrs)
@@ -789,24 +783,6 @@ defmodule ControlKeel.Mission do
     |> Enum.map(& &1.org.id)
     |> list_workspaces_for_orgs()
     |> Enum.map(& &1.id)
-  end
-
-  @doc """
-  Sessions visible to the viewer: cloud mode scopes to their accessible
-  workspaces; local mode stays unscoped.
-  """
-  def list_all_sessions_for_user(nil) do
-    if ControlKeel.Runtime.Mode.current() == :local, do: list_all_sessions(), else: []
-  end
-
-  def list_all_sessions_for_user(user) do
-    if ControlKeel.Runtime.Mode.current() == :local do
-      list_all_sessions()
-    else
-      user.id
-      |> accessible_workspace_ids()
-      |> list_all_sessions_in_workspaces()
-    end
   end
 
   @doc """

@@ -1,5 +1,5 @@
 defmodule ControlKeel.ExecutionSandboxTest do
-  use ControlKeel.DataCase
+  use ExUnit.Case, async: false
 
   alias ControlKeel.ExecutionSandbox
 

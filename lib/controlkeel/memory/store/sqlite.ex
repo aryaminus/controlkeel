@@ -388,10 +388,6 @@ defmodule ControlKeel.Memory.Store.Sqlite do
     end
   end
 
-  # Legacy helper retained for backwards compat; now delegates to raw bm25 magnitude.
-  # lexical_hits/3 retained for external callers; delegate to scored variant
-  def lexical_hits(query, opts, limit), do: lexical_hits_with_scores(query, opts, limit)
-
   defp load_records([], query, opts, limit), do: fallback_records(query, opts, limit)
 
   defp load_records(ids, query, opts, limit) do

@@ -60,12 +60,6 @@ defmodule ControlKeel.Cloud.BaselineAnalyzer do
     Repo.insert_or_update(changeset)
   end
 
-  @doc """
-  Returns the stored baseline for `workspace_id`, or `nil`.
-  """
-  @spec get_baseline(integer()) :: Baseline.t() | nil
-  def get_baseline(workspace_id), do: Repo.get_by(Baseline, workspace_id: workspace_id)
-
   # ---------------------------------------------------------------------------
   # Private helpers
   # ---------------------------------------------------------------------------

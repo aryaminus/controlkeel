@@ -57,10 +57,6 @@ defmodule ControlKeel.Cloud.Guardrails do
     stripe_secret_key: ~r/\bsk_(?:live|test)_[A-Za-z0-9]{20,}\b/
   }
 
-  @doc "Built-in pattern names."
-  @spec builtin_pattern_names() :: [atom()]
-  def builtin_pattern_names, do: Map.keys(@builtin_patterns) |> Enum.sort()
-
   @doc "Whether guardrails are currently enabled in config."
   @spec enabled?() :: boolean()
   def enabled? do
