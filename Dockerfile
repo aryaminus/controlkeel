@@ -58,7 +58,12 @@ COPY lib lib
 COPY priv priv
 COPY assets assets
 RUN mix compile
-RUN mix assets.setup && mix assets.deploy
+RUN arch=$(uname -m) && \
+    if [ "$arch" = "aarch64" ] || [ "$arch" = "arm64" ]; then tw_target=linux-arm64; else tw_target=linux-x64; fi && \
+    mkdir -p _build && \
+    curl -fsSL -o "_build/tailwind-${tw_target}" "https://github.com/tailwindlabs/tailwindcss/releases/download/v4.1.12/tailwindcss-${tw_target}" && \
+    chmod +x "_build/tailwind-${tw_target}" && \
+    mix assets.setup && mix assets.deploy
 
 COPY config/runtime.exs config/
 RUN mix release
