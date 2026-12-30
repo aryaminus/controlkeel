@@ -142,7 +142,7 @@
     "matcher": {
       "type": "regex",
       "patterns": [
-        "(?i)field\\s*\\(?\\s*:(password|password_hash|passwd)\\s*,\\s*:string",
+        "(?i)field\\s*\\(?\\s*:(password|passwd)\\s*,\\s*:string",
         "(?i)(user\\.password|account\\.password)\\s*=\\s*(?!.*hash|.*bcrypt|.*argon|.*scrypt|.*pbkdf)"
       ]
     }

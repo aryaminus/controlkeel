@@ -4,7 +4,6 @@ description: "Run a structured security review before marking a task done. Servi
 when_to_use: "Use before merging, deploying, or signing off on code, config, or architecture changes (including regulated data flows, external integrations, exports, and any session whose domain pack is HR/legal/marketing/sales/real-estate/government/insurance/logistics/manufacturing/e-commerce/nonprofit). Activates for auth/input/secrets/deps and for domain/compliance coverage — the policy/domain-pack layer is driven by `ck_context`'s active compliance profile."
 argument-hint: "[file, PR, area, or domain-pack scope to review]"
 license: Apache-2.0
-redirect_to: security-review
 compatibility:
   - codex
   - claude-standalone

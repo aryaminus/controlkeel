@@ -45,7 +45,8 @@ defmodule ControlKeel.Memory.Embeddings do
               attrs = %{
                 memory_record_id: record.id,
                 provider: payload.provider,
-                model: payload.model <> chunk_suffix(idx),
+                model: payload.model,
+                chunk_index: idx,
                 dimensions: length(payload.embedding),
                 embedding: payload.embedding
               }
@@ -107,9 +108,6 @@ defmodule ControlKeel.Memory.Embeddings do
       {:error, reason} -> {:error, reason}
     end
   end
-
-  defp chunk_suffix(0), do: ""
-  defp chunk_suffix(idx), do: "_chunk_#{idx}"
 
   @doc false
   def chunk_body(nil), do: []
