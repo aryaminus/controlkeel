@@ -76,6 +76,9 @@ function Confirm-Signature {
 
   $cosign = Get-Command cosign -ErrorAction SilentlyContinue
   if (-not $cosign) {
+    if ($env:CONTROLKEEL_REQUIRE_SIGNATURE -eq "1") {
+      throw "A signature is required but cosign is not installed."
+    }
     Write-Host "note: cosign not found; skipping signature verification (checksum-only mode)"
     return
   }

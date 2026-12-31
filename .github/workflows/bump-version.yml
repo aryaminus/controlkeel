@@ -5,10 +5,12 @@ on:
     workflows: ["CI"]
     types:
       - completed
+    branches: [main]
 
 concurrency:
   group: bump-version-main
-  cancel-in-progress: true
+  # Stopping between the push and the dispatch would strand a release.
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -25,6 +27,7 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       vars.CONTROLKEEL_RELEASE_AUTOTAG_ENABLED == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,13 +47,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Ensure clean baseline
-        run: |
-          if git log -1 --pretty=%s | grep -q '^chore(release): bump version to '; then
-            echo "Latest commit is already a release bump; exiting."
-            exit 0
-          fi
 
       - name: Bump patch version and changelog
         run: |

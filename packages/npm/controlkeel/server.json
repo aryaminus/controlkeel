@@ -14,6 +14,12 @@
       "identifier": "@aryaminus/controlkeel",
       "version": "0.4.57",
       "runtimeHint": "npx",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
       "transport": {
         "type": "stdio"
       }
