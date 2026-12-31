@@ -31,7 +31,7 @@ defmodule ControlKeel.ExecutionSandbox.Docker do
       run_opts =
         opts
         |> Keyword.take([:result_path, :heartbeat_path])
-        |> Keyword.put(:timeout_ms, Keyword.get(opts, :timeout_ms, timeout * 1_000))
+        |> Keyword.put(:timeout_ms, Keyword.get(opts, :timeout_ms, max(timeout, 1) * 1_000))
 
       case Local.run("docker", ["run", "--name", name | docker_args], run_opts) do
         {:ok, run} ->

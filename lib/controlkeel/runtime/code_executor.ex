@@ -169,6 +169,8 @@ defmodule ControlKeel.Runtime.CodeExecutor do
         [
           sandbox: "docker",
           timeout: div(normalized.timeout_ms, 1000),
+          # The command limits itself; this only adds room for the sandbox to start.
+          timeout_ms: max(normalized.timeout_ms, 1_000) + 10_000,
           allowed_env_vars: normalized.allowed_env_vars,
           session_id: normalized.session_id,
           requested_capabilities: normalized.requested_capabilities,

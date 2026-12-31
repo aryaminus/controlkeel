@@ -131,6 +131,15 @@ defmodule ControlKeel.ExecutionSandboxTest do
       assert calls =~ "kill #{name}"
     end
 
+    test "a timeout rounded down to zero seconds still lets a quick command finish", %{
+      tmp_dir: tmp_dir
+    } do
+      fake_command(tmp_dir, "docker", "echo done")
+
+      assert {:ok, %{exit_status: 0, output: "done\n"}} =
+               ExecutionSandbox.Docker.run("codex", [], timeout: 0)
+    end
+
     test "a missing docker is reported, not raised", %{tmp_dir: tmp_dir} do
       previous = System.get_env("PATH")
       System.put_env("PATH", tmp_dir)
