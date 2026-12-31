@@ -24,18 +24,22 @@ defmodule ControlKeel.MCP.AskPerson do
 
   def tool_name, do: @tool
 
-  @doc "Whether the host that sent these `initialize` params can ask a person."
-  def supported?(%{"capabilities" => %{"elicitation" => modes}} = params) when is_map(modes) do
+  @doc """
+  Whether the host that sent these `initialize` params can ask a person, given the
+  protocol version both sides agreed on.
+  """
+  def supported?(%{"capabilities" => %{"elicitation" => modes}} = params, agreed_version)
+      when is_map(modes) do
     host = params |> get_in(["clientInfo", "name"]) |> to_string() |> String.downcase()
 
     # Dates compare as text. Earlier protocol versions have no way to ask.
-    to_string(params["protocolVersion"]) >= "2025-06-18" and
+    to_string(agreed_version) >= "2025-06-18" and
       (modes == %{} or is_map_key(modes, "form")) and
       not String.contains?(host, "copilot") and
       Enum.any?(@hosts, &String.contains?(host, &1))
   end
 
-  def supported?(_params), do: false
+  def supported?(_params, _agreed_version), do: false
 
   def tool do
     %{

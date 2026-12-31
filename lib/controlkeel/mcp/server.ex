@@ -92,8 +92,10 @@ defmodule ControlKeel.MCP.Server do
         {:noreply, answer_question(state, id, reply)}
 
       {:ok, %{"method" => "initialize", "params" => params}} ->
-        payload |> answer() |> maybe_write_frame(state.output)
-        {:noreply, %{state | can_ask: AskPerson.supported?(params)}}
+        response = answer(payload)
+        maybe_write_frame(response, state.output)
+        agreed = get_in(response, ["result", "protocolVersion"])
+        {:noreply, %{state | can_ask: AskPerson.supported?(params, agreed)}}
 
       {:ok, %{"method" => "tools/list"}} when state.can_ask ->
         payload |> answer() |> offer_question() |> maybe_write_frame(state.output)
