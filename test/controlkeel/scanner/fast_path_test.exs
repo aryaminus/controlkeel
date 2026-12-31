@@ -447,6 +447,10 @@ defmodule ControlKeel.Scanner.FastPathTest do
     read = ~S{KEY=$(grep -E "^HERMES_API_KEY=" .env | head -1 | cut -d= -f2- | tr -d '"')}
     refute "secret.hardcoded_credential" in ids.(read)
 
+    for source <- [~S(.env > "$tmp"), ~S(.env.production-local | tr -d '"')] do
+      refute "secret.hardcoded_credential" in ids.(~s(grep "^API_KEY=" ) <> source), source
+    end
+
     for value <- ["hunter2-hunter2", " hunter2", " correct horse battery", " .env-hunter2"] do
       assert "secret.hardcoded_credential" in ids.(~s(API_KEY="#{value}")), value
     end
