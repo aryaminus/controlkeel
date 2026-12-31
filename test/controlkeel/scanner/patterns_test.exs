@@ -66,7 +66,8 @@ defmodule ControlKeel.Scanner.PatternsTest do
 
     for content <- [
           ~S"~s|SELECT a \| b FROM items WHERE id = | <> id",
-          ~S"~s(SELECT a \) b FROM items WHERE id = ) <> id"
+          ~S"~s(SELECT a \) b FROM items WHERE id = ) <> id",
+          ~S"~s(SELECT COALESCE(score, 0\) FROM items WHERE id = ) <> id"
         ] do
       assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
     end
