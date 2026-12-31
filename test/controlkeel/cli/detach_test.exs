@@ -360,6 +360,46 @@ defmodule ControlKeel.CLI.DetachTest do
     end
   end
 
+  test "detach takes ControlKeel's hooks out of files that also hold the user's", %{tmp: tmp} do
+    settings = Path.join(tmp, ".claude/settings.json")
+    plugin = Path.join(tmp, ".cursor-plugin/hooks/hooks.json")
+    mine = %{"command" => "./mine.sh", "type" => "command"}
+
+    File.mkdir_p!(Path.dirname(settings))
+
+    File.write!(
+      settings,
+      Jason.encode!(%{"model" => "opus", "hooks" => %{"Stop" => [%{"hooks" => [mine]}]}})
+    )
+
+    root = Path.join(tmp, "controlkeel/dist")
+
+    for {target, relative, file} <- [
+          {"claude-standalone", ".claude/settings.json", settings},
+          {"cursor-native", ".cursor-plugin/hooks/hooks.json", plugin}
+        ] do
+      {:ok, _} = ControlKeel.Skills.Installer.install(target, tmp, scope: "project")
+      staged = Path.join([root, target, relative])
+      installed = file |> File.read!() |> Jason.decode!()
+
+      File.write!(
+        file,
+        Jason.encode!(update_in(installed, ["hooks"], &Map.put(&1, "mineOnly", [mine])))
+      )
+
+      assert File.read!(file) =~ "/hooks/"
+      ControlKeel.Skills.Installer.remove_managed_hooks(file, staged)
+
+      left = File.read!(file)
+      refute left =~ "CK_PROJECT_ROOT", relative
+      assert Jason.decode!(left)["hooks"]["mineOnly"] == [mine]
+    end
+
+    left = Jason.decode!(File.read!(settings))
+    assert left["model"] == "opus"
+    assert left["hooks"]["Stop"] == [%{"hooks" => [mine]}]
+  end
+
   test "attach fails when a project config cannot be merged", %{tmp: tmp} do
     path = Path.join(tmp, ".cursor/hooks.json")
     File.mkdir_p!(Path.dirname(path))

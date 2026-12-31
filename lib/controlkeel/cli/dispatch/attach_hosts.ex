@@ -984,7 +984,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
         path
       end
 
-    merged = remove_merged_entries(bundle_files(dir), keep, root)
+    merged = remove_merged_entries(dir, keep, root)
 
     # The skill manifest is written at install time, so it is not in the bundle.
     skills =
@@ -1010,8 +1010,8 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
 
   # Files that held the user's own settings were merged into, so they no longer
   # match the bundle. Take only ControlKeel's entries back out.
-  defp remove_merged_entries(files, keep, root) do
-    Enum.flat_map(files, fn relative ->
+  defp remove_merged_entries(dir, keep, root) do
+    Enum.flat_map(bundle_files(dir), fn relative ->
       path = Path.join(root, relative)
 
       cond do
@@ -1022,8 +1022,8 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
         Path.basename(relative) in ["mcp.json", "mcp_config.json"] ->
           cleanup_json_mcp_file(path, "controlkeel")
 
-        Path.basename(relative) == "hooks.json" ->
-          Skills.Installer.remove_managed_hooks(path, Path.dirname(relative) <> "/hooks/")
+        Path.basename(relative) in ["hooks.json", "hooks.v1.json", "settings.json"] ->
+          Skills.Installer.remove_managed_hooks(path, Path.join(dir, relative))
           []
 
         true ->

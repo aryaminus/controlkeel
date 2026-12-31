@@ -45,8 +45,11 @@ defmodule ControlKeel.Skills.Installer do
     error in UserConfig.Error -> {:error, Exception.message(error)}
   end
 
-  @doc "Removes ControlKeel's entries from a hooks file it was merged into."
-  def remove_managed_hooks(path, script_prefix) do
+  @doc """
+  Removes ControlKeel's entries from a hooks file it was merged into. `staged` is
+  the copy attach installed from, and its commands say which entries are ours.
+  """
+  def remove_managed_hooks(path, staged) do
     config = UserConfig.read_map!(path)
 
     cond do
@@ -58,7 +61,7 @@ defmodule ControlKeel.Skills.Installer do
         end
 
       Map.has_key?(config, "hooks") ->
-        merge_hooks_json!(%{}, path, script_prefix)
+        merge_hooks_json!(%{}, path, hook_commands(UserConfig.read_map!(staged)["hooks"]))
 
       true ->
         :ok
@@ -69,6 +72,11 @@ defmodule ControlKeel.Skills.Installer do
     # Not readable as JSON, so nothing was ever merged into it.
     UserConfig.Error -> :ok
   end
+
+  defp hook_commands(%{"command" => command}) when is_binary(command), do: [command]
+  defp hook_commands(%{} = map), do: map |> Map.values() |> hook_commands()
+  defp hook_commands(list) when is_list(list), do: Enum.flat_map(list, &hook_commands/1)
+  defp hook_commands(_other), do: []
 
   # After a project-scoped install, add the exact repo-relative paths CK wrote
   # to the managed .gitignore block. Specific subpaths (not parent dirs) are
@@ -1432,7 +1440,8 @@ defmodule ControlKeel.Skills.Installer do
   # `script_prefix` (for example `.codex/hooks/`). Entries may be Claude-style
   # groups (`%{"hooks" => [...]}`) or Cursor-style flat commands. User hooks
   # survive; pass `%{}` as the source to strip ControlKeel's entries only.
-  defp merge_hooks_json!(source, destination_path, script_prefix) do
+  # `ours` is that prefix, or a list of the exact commands to replace.
+  defp merge_hooks_json!(source, destination_path, ours) do
     source =
       case source do
         %{} = map -> map
@@ -1443,8 +1452,9 @@ defmodule ControlKeel.Skills.Installer do
 
     owned? = fn
       %{"command" => command} when is_binary(command) ->
-        String.contains?(command, script_prefix <> "ck-") or
-          String.contains?(command, script_prefix <> "controlkeel-")
+        if is_list(ours),
+          do: command in ours,
+          else: String.contains?(command, [ours <> "ck-", ours <> "controlkeel-"])
 
       _ ->
         false
