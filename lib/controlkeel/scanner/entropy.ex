@@ -56,16 +56,17 @@ defmodule ControlKeel.Scanner.Entropy do
       plain_path_value?(content, candidate)
   end
 
-  # The candidate may carry a `NAME=` prefix, since `=` is in the candidate
-  # alphabet. Judge the name and the path value separately.
+  # The candidate may carry a `NAME=` or `--flag=` prefix, since `=` and `-` are
+  # in the candidate alphabet. Judge the name and the path value separately.
   defp plain_path_value?(content, candidate) do
     {name, value} =
-      case Regex.run(~r/^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/, candidate) do
+      case Regex.run(~r/^((?:--?)?[A-Za-z_][A-Za-z0-9_-]*)=(.+)$/, candidate) do
         [_, name, value] -> {name, value}
         _ -> {nil, candidate}
       end
 
-    word_path?(value) and not (is_binary(name) and credential_name?(name)) and
+    (word_path?(value) or file_path?(content, candidate, value)) and
+      not (is_binary(name) and credential_name?(name)) and
       not credential_context?(content, candidate)
   end
 
@@ -114,12 +115,49 @@ defmodule ControlKeel.Scanner.Entropy do
     segments = String.split(candidate, "/", trim: true)
     {plain, other} = Enum.split_with(segments, &path_segment?/1)
 
-    length(plain) >= 3 and
-      case other do
-        [] -> true
-        [id] -> Regex.match?(~r/^[a-z0-9]{1,12}(?:\.[a-z]+)?$/, id)
-        _ -> false
-      end
+    case other do
+      [] -> length(plain) >= 2
+      [id] -> length(plain) >= 3 and Regex.match?(~r/^[a-z0-9]{1,12}(?:\.[a-z]+)?$/, id)
+      _ -> false
+    end
+  end
+
+  # Plain-word paths with one id that only makes sense as part of a file path:
+  # a short mixed-case file name with an extension, such as a video id, or a
+  # digest directory under a local path (`~/cache/<md5>/tool/run.js`).
+  defp file_path?(content, candidate, value) do
+    segments = String.split(value, "/", trim: true)
+
+    case Enum.reject(segments, &path_segment?/1) do
+      [id] ->
+        media_file?(content, candidate, segments, id) or
+          digest_directory?(content, value, segments, id)
+
+      _ ->
+        false
+    end
+  end
+
+  defp media_file?(content, candidate, segments, id) do
+    length(segments) >= 3 and id == List.last(segments) and
+      Regex.match?(~r/^[A-Za-z0-9]{1,12}$/, id) and
+      Regex.match?(~r/#{Regex.escape(candidate)}\.[a-z][a-z0-9]{1,4}\b/, content)
+  end
+
+  defp digest_directory?(content, value, segments, id) do
+    length(segments) >= 4 and id != List.last(segments) and
+      Regex.match?(~r/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/, id) and
+      local_path?(content, value)
+  end
+
+  # The word holding the path starts with `/`, `~/`, `./` or `../`. Takes the
+  # value without its `NAME=` or `--flag=` prefix, because words split at `=`.
+  defp local_path?(content, value) do
+    content
+    |> String.split(~r/[\s"'=]+/, trim: true)
+    |> Enum.any?(fn word ->
+      String.contains?(word, value) and Regex.match?(~r/^(?:~|\.{1,2})?\//, word)
+    end)
   end
 
   defp path_segment?(segment) do

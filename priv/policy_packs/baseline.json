@@ -81,7 +81,7 @@
     "matcher": {
       "type": "regex",
       "patterns": [
-        "(?i)<script\\b",
+        "(?i)<script\\b(?!\\.|\\[|\\\\[bsS])",
         "(?i)innerHTML\\s*=",
         "(?i)dangerouslySetInnerHTML"
       ]
