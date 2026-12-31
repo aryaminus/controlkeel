@@ -77,9 +77,12 @@ defmodule ControlKeelWeb.WorkspaceWebhooksLive do
 
   def handle_event("replay", %{"id" => id}, socket) do
     with {wh_id, ""} <- Integer.parse(id),
-         {:ok, _} <- Platform.replay_webhook(wh_id) do
+         {:ok, %{status: "delivered"}} <- Platform.replay_webhook(wh_id) do
       {:noreply, put_flash(socket, :info, "Webhook replayed.")}
     else
+      {:ok, %{response_code: code}} when is_integer(code) ->
+        {:noreply, put_flash(socket, :error, "Replay failed: the receiver answered #{code}.")}
+
       {:error, :not_found} ->
         {:noreply, put_flash(socket, :error, "No prior delivery to replay for this webhook.")}
 

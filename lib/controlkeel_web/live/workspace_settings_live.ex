@@ -369,8 +369,7 @@ defmodule ControlKeelWeb.WorkspaceSettingsLive do
       <p class="mt-1 text-xs text-muted-foreground">
         Restrict which MCP tools agents in this workspace may invoke. <code>inherit</code>
         falls back to the global allowlist; <code>allowlist</code>
-        and <code>denylist</code>
-        override it.
+        and <code>denylist</code> override it.
       </p>
 
       <form id="workspace-tool-policy-form" phx-submit="submit" class="mt-4 space-y-4">

@@ -1,12 +1,9 @@
 ---
 name: parallel-review
-description: "DEPRECATED for inline use — this is now a CLI composite (`controlkeel review --parallel`). Kept callable only for explicitly requested comprehensive security+quality orchestration; otherwise invoke security-review + deep-code-quality-review separately or via that CLI."
-when_to_use: "Do NOT invoke via skills when possible — use `controlkeel review --parallel` (CLI). Invoke this skill only when explicitly asked for comprehensive security+quality orchestration."
-
+description: "Run security-review and deep-code-quality-review together and combine them into one prioritized report. Use only when a comprehensive security and quality review is explicitly requested."
+when_to_use: "Invoke only when explicitly asked for a combined security and quality review; otherwise use either skill directly."
 argument-hint: "[PR, branch, or diff]"
 disable-model-invocation: true
-deprecated: true
-prefer_cli: "controlkeel review --parallel"
 license: Apache-2.0
 compatibility:
   - opencode-native

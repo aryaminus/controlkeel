@@ -12,7 +12,19 @@ defmodule ControlKeel.CLI.DetachTest do
     tmp = Path.join(System.tmp_dir!(), "ck-detach-#{System.unique_integer([:positive])}")
     File.rm_rf!(tmp)
     File.mkdir_p!(tmp)
-    on_exit(fn -> File.rm_rf!(tmp) end)
+
+    # Attaching some hosts also writes their global config. Keep that away from
+    # the home folder of whoever runs the tests.
+    previous_home = System.get_env("CONTROLKEEL_HOME")
+    System.put_env("CONTROLKEEL_HOME", Path.join(tmp, "home"))
+
+    on_exit(fn ->
+      if previous_home,
+        do: System.put_env("CONTROLKEEL_HOME", previous_home),
+        else: System.delete_env("CONTROLKEEL_HOME")
+
+      File.rm_rf!(tmp)
+    end)
 
     {:ok, binding, _session, _state} = Local.load_or_bootstrap(tmp)
     {:ok, tmp: tmp, binding: binding}
@@ -99,7 +111,7 @@ defmodule ControlKeel.CLI.DetachTest do
         {"kiro", %{"ide" => "kiro", "scope" => "project", "shared_skills_destination" => shared}}
       ])
 
-    run_detach(tmp, "kiro", %{keep_binding: true})
+    run_detach(tmp, "kiro")
 
     refute File.exists?(Path.join(shared, "align"))
     refute File.exists?(Path.join(shared, ".controlkeel-skills.json"))
@@ -261,6 +273,146 @@ defmodule ControlKeel.CLI.DetachTest do
     attach_payload = Jason.decode!(attach_output)
     assert attach_payload["status"] == "ok"
     assert is_list(attach_payload["data"]["attached_agents"])
+  end
+
+  test "attach then detach returns the project to its own files and keeps its history", %{
+    tmp: tmp
+  } do
+    notes = "# Équipe 🚀\n\nKeep this.\n"
+    File.write!(Path.join(tmp, "AGENTS.md"), notes)
+    mcp = Path.join(tmp, ".mcp.json")
+    File.write!(mcp, ~s({"mcpServers":{"mine":{"command":"true"}}}))
+    database = Path.join(tmp, "controlkeel/controlkeel.db")
+    File.write!(database, "history")
+
+    capture_io(fn ->
+      assert 0 ==
+               CLI.execute(
+                 %{command: :attach, args: ["roo-code"], options: %{project_root: tmp}},
+                 project_root: tmp
+               )
+    end)
+
+    assert File.exists?(Path.join(tmp, ".agents/skills/align/SKILL.md"))
+    assert File.read!(Path.join(tmp, "AGENTS.md")) =~ "Équipe 🚀"
+    assert Map.has_key?(Jason.decode!(File.read!(mcp))["mcpServers"], "controlkeel")
+
+    edited =
+      tmp |> Path.join(".roo/**/*.md") |> Path.wildcard(match_dot: true) |> List.first()
+
+    File.write!(edited, "mine now")
+
+    run_detach(tmp, "roo-code")
+
+    refute File.exists?(Path.join(tmp, ".agents"))
+    assert File.read!(Path.join(tmp, "AGENTS.md")) == notes
+
+    assert Jason.decode!(File.read!(mcp)) == %{
+             "mcpServers" => %{"mine" => %{"command" => "true"}}
+           }
+
+    assert tmp
+           |> Path.join(".roo/**")
+           |> Path.wildcard(match_dot: true)
+           |> Enum.filter(&File.regular?/1) == [edited]
+
+    assert File.read!(database) == "history"
+    assert {:ok, %{"attached_agents" => agents}, _session} = Local.load(tmp)
+    assert agents == %{}
+  end
+
+  test "detach keeps the user's own skill and entries in merged configs", %{tmp: tmp} do
+    originals = %{
+      ".agents/skills/team/SKILL.md" => "---\nname: team\ndescription: Ours\n---\n\nMine.\n",
+      ".vscode/mcp.json" => ~s({"servers":{"mine":{"command":"x"}}}),
+      ".github/mcp.json" => ~s({"mcpServers":{"mine":{"command":"x"}}}),
+      ".cursor/hooks.json" => ~s({"version":1,"hooks":{"stop":[{"command":"./mine.sh"}]}}),
+      ".agents/hooks.json" => ~s({"mine":{"Stop":[]}}),
+      ".agents/mcp_config.json" => ~s({"mcpServers":{"mine":{"command":"x"}}})
+    }
+
+    for {path, body} <- originals do
+      full = Path.join(tmp, path)
+      File.mkdir_p!(Path.dirname(full))
+      File.write!(full, body)
+    end
+
+    capture_io(fn ->
+      for agent <- ["antigravity-cli", "cursor", "copilot"] do
+        parsed = %{command: :attach, args: [agent], options: %{project_root: tmp}}
+        assert 0 == CLI.execute(parsed, project_root: tmp)
+      end
+    end)
+
+    for agent <- ["antigravity-cli", "cursor", "copilot"], do: run_detach(tmp, agent)
+
+    refute File.exists?(Path.join(tmp, ".cursor-plugin"))
+
+    for {path, body} <- originals do
+      remaining = File.read!(Path.join(tmp, path))
+
+      if String.ends_with?(path, ".json") do
+        refute remaining =~ ~r/controlkeel|ck-/, path
+        assert remaining =~ "mine", path
+      else
+        assert remaining == body
+      end
+    end
+  end
+
+  test "detach takes ControlKeel's hooks out of files that also hold the user's", %{tmp: tmp} do
+    settings = Path.join(tmp, ".claude/settings.json")
+    plugin = Path.join(tmp, ".cursor-plugin/hooks/hooks.json")
+    mine = %{"command" => "./mine.sh", "type" => "command"}
+
+    File.mkdir_p!(Path.dirname(settings))
+
+    File.write!(
+      settings,
+      Jason.encode!(%{"model" => "opus", "hooks" => %{"Stop" => [%{"hooks" => [mine]}]}})
+    )
+
+    root = Path.join(tmp, "controlkeel/dist")
+
+    for {target, relative, file} <- [
+          {"claude-standalone", ".claude/settings.json", settings},
+          {"cursor-native", ".cursor-plugin/hooks/hooks.json", plugin}
+        ] do
+      {:ok, _} = ControlKeel.Skills.Installer.install(target, tmp, scope: "project")
+      staged = Path.join([root, target, relative])
+      installed = file |> File.read!() |> Jason.decode!()
+
+      File.write!(
+        file,
+        Jason.encode!(update_in(installed, ["hooks"], &Map.put(&1, "mineOnly", [mine])))
+      )
+
+      assert File.read!(file) =~ "/hooks/"
+      ControlKeel.Skills.Installer.remove_managed_hooks(file, staged)
+
+      left = File.read!(file)
+      refute left =~ "CK_PROJECT_ROOT", relative
+      assert Jason.decode!(left)["hooks"]["mineOnly"] == [mine]
+    end
+
+    left = Jason.decode!(File.read!(settings))
+    assert left["model"] == "opus"
+    assert left["hooks"]["Stop"] == [%{"hooks" => [mine]}]
+  end
+
+  test "attach fails when a project config cannot be merged", %{tmp: tmp} do
+    path = Path.join(tmp, ".cursor/hooks.json")
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, "{ // mine\n}")
+    parsed = %{command: :attach, args: ["cursor"], options: %{project_root: tmp}}
+
+    output =
+      capture_io(:stderr, fn ->
+        capture_io(fn -> assert 1 == CLI.execute(parsed, project_root: tmp) end)
+      end)
+
+    assert output =~ "left unchanged"
+    assert File.read!(path) == "{ // mine\n}"
   end
 
   test "detaching an agent that was never attached reports a clear error", %{tmp: tmp} do

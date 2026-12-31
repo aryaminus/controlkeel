@@ -54,7 +54,8 @@ defmodule ControlKeel.Scanner.Entropy do
       url_path_fragment?(content, candidate) or
       plain_path_value?(content, candidate) or
       ordinary_name?(content, candidate) or
-      git_revision?(content, candidate)
+      git_revision?(content, candidate) or
+      git_revision_variable?(content, candidate)
   end
 
   # Names people and tools write: `MAX_UPLOAD_BYTES=209715200`,
@@ -64,10 +65,14 @@ defmodule ControlKeel.Scanner.Entropy do
   # UUIDs name things too: sessions, builds, records.
   @uuid ~r/(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z])/i
 
+  # So do times: `rollout-2026-12-31T09-14-00`.
+  @timestamp ~r/(?<![0-9A-Za-z])\d{4}-\d{2}-\d{2}T\d{2}-?\d{2}(?:-?\d{2})?Z?(?![0-9A-Za-z])/
+
   defp ordinary_name?(content, candidate) do
     {names, ids} =
       @uuid
       |> Regex.replace(candidate, "uuid")
+      |> then(&Regex.replace(@timestamp, &1, "time"))
       |> String.split(["/", "-", "_", ".", "=", "+"], trim: true)
       |> Enum.split_with(&ordinary_piece?/1)
 
@@ -127,11 +132,30 @@ defmodule ControlKeel.Scanner.Entropy do
   # A full commit id handed to a Git command that reads or moves to a revision.
   defp git_revision?(content, candidate) do
     Regex.match?(~r/^[0-9a-f]{40}$/, candidate) and
-      Regex.match?(
-        ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{candidate}(?![0-9A-Za-z@])/,
-        content
-      ) and
+      git_revision_argument?(content, candidate) and
       not credential_value?(content, candidate)
+  end
+
+  # `argument` is a pattern for the commit id, or for the variable that holds it.
+  defp git_revision_argument?(content, argument) do
+    Regex.match?(
+      ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{argument}(?![0-9A-Za-z@])/,
+      content
+    )
+  end
+
+  # A full commit id kept in a variable that a Git command then reads:
+  # `S=<sha>; git show $S`.
+  defp git_revision_variable?(content, candidate) do
+    with {name, value} when is_binary(name) <- split_name(candidate),
+         true <- Regex.match?(~r/^[0-9a-f]{40}$/, value) do
+      name = Regex.escape(name)
+
+      git_revision_argument?(content, "\\$(?:#{name}\\b|\\{#{name}\\})") and
+        not credential_value?(content, candidate)
+    else
+      _ -> false
+    end
   end
 
   # The value sits where a credential goes: after `Bearer`, in a credential flag

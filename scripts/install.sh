@@ -109,6 +109,10 @@ verify_signature() {
   fi
 
   if ! command -v cosign >/dev/null 2>&1; then
+    if [ "${CONTROLKEEL_REQUIRE_SIGNATURE:-}" = "1" ]; then
+      echo "error: a signature is required but cosign is not installed" >&2
+      exit 1
+    fi
     echo "note: cosign not found; skipping signature verification (checksum-only mode)"
     return 0
   fi

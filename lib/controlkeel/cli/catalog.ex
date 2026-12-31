@@ -264,6 +264,7 @@ defmodule ControlKeel.CLI.Catalog do
   defp command_path(:pause), do: "pause <task-id>"
   defp command_path(:resume), do: "resume <task-id>"
   defp command_path(:approve), do: "approve <finding-id>"
+  defp command_path(:allow), do: "allow <finding-id>"
   defp command_path(:proof), do: "proof <id>"
   defp command_path(:proof_verify), do: "proof verify <id>"
   defp command_path(:audit_log), do: "audit-log <session-id>"
@@ -382,6 +383,7 @@ defmodule ControlKeel.CLI.Catalog do
           :findings,
           :findings_translate,
           :approve,
+          :allow,
           :proofs,
           :proof,
           :proof_verify,
@@ -405,7 +407,12 @@ defmodule ControlKeel.CLI.Catalog do
           "controlkeel context --json",
           "controlkeel validate --content '...' --kind text --json"
         ],
-        overrides: %{approve: mutation(), pause: mutation(), resume: mutation()}
+        overrides: %{
+          approve: mutation(),
+          allow: mutation(),
+          pause: mutation(),
+          resume: mutation()
+        }
       ),
       spec(
         :review,
@@ -625,7 +632,7 @@ defmodule ControlKeel.CLI.Catalog do
         outputs: [:text, :json, :file],
         safety: %{local_write: true, network: true, cloud: true, secrets: true, mutates: true},
         related_mcp_tools: ["ck_external_service", "ck_budget"],
-        related_skills: ["compliance-audit", "domain-audit"],
+        related_skills: ["security-review"],
         examples: ["controlkeel cloud doctor", "controlkeel selfhost verify"]
       ),
       spec(

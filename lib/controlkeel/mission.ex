@@ -172,7 +172,12 @@ defmodule ControlKeel.Mission do
   def project_name_taken?(name) when is_binary(name) do
     normalized = String.downcase(String.trim(name))
 
-    from(s in Session, where: fragment("lower(?)", s.title) == ^normalized)
+    # Titles are not unique, so more than one session can match.
+    from(s in Session,
+      where: fragment("lower(?)", s.title) == ^normalized,
+      limit: 1,
+      select: s.id
+    )
     |> Repo.one() != nil
   end
 

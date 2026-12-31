@@ -49,7 +49,7 @@ fly postgres attach controlkeel-acme-db
 # 3. Secrets
 fly secrets set \
   SECRET_KEY_BASE="$(mix phx.gen.secret)" \
-  AUDIT_EXPORT_SIGNING_KEY="$(openssl rand -hex 32)"
+  CK_AUDIT_SIGNING_KEY="$(openssl rand -hex 32)"
 
 # 4. TLS
 fly certs create govern.acme.com
@@ -130,7 +130,7 @@ Optional:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `AUDIT_EXPORT_SIGNING_KEY` | HMAC key for signed audit export envelopes. | unset |
+| `CK_AUDIT_SIGNING_KEY` | HMAC key for signed audit exports. Pass its name when exporting: `--sign --signing-key-env CK_AUDIT_SIGNING_KEY`. | unset |
 | `ECTO_USE_SSL` | Enforce TLS for Postgres. | `false` |
 | `POOL_SIZE` | DB connection pool size. | `10` |
 | `CONTROLKEEL_CLOUD_TELEMETRY_ENDPOINT` | Sender-side telemetry endpoint override. | unset |

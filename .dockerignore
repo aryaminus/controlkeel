@@ -5,10 +5,17 @@ deps
 burrito_out
 dist
 release_stage
-node_modules
+**/node_modules
 tmp
-*.db
-*.db-shm
-*.db-wal
+# Unlike .gitignore, a bare *.db only matches the top level here, and priv/ is
+# copied into the image.
+**/*.db
+**/*.db-*
+**/*.db.*
+controlkeel
+.controlkeel
+.env
+.env.local
+.claude
 erl_crash.dump
 priv/static/assets

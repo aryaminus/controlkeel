@@ -239,8 +239,6 @@ config :controlkeel, ControlKeel.Intent,
   }
 
 if config_env() == :prod do
-  database_path = ControlKeel.Runtime.Defaults.database_path()
-
   # Postgres is configured whenever a remote mode (`:cloud` or `:self_hosted`)
   # is paired with a `DATABASE_URL`. In that case the local SQLite repo is
   # intentionally NOT configured — the dispatcher (lib/controlkeel/repo.ex)
@@ -267,7 +265,7 @@ if config_env() == :prod do
     # the source of truth; laptops sync to the hosted plane via
     # `controlkeel cloud push/pull`.
     config :controlkeel, ControlKeel.Repo.Local,
-      database: database_path,
+      database: ControlKeel.Runtime.Defaults.database_path(),
       pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
       journal_mode: :wal,
       synchronous: :normal,

@@ -3,8 +3,10 @@ defmodule ControlKeel.Skills.Installer do
 
   alias ControlKeel.Project.Binding
   alias ControlKeel.Skills.Exporter
+  alias ControlKeel.Skills.InstalledFiles
   alias ControlKeel.Skills.Registry
   alias ControlKeel.Skills.SkillTarget
+  alias ControlKeel.UserConfig
 
   @managed_agents_start "<!-- controlkeel:start -->"
   @managed_agents_end "<!-- controlkeel:end -->"
@@ -39,7 +41,42 @@ defmodule ControlKeel.Skills.Installer do
       nil -> {:error, :unknown_target}
       {:error, reason} -> {:error, reason}
     end
+  rescue
+    error in UserConfig.Error -> {:error, Exception.message(error)}
   end
+
+  @doc """
+  Removes ControlKeel's entries from a hooks file it was merged into. `staged` is
+  the copy attach installed from, and its commands say which entries are ours.
+  """
+  def remove_managed_hooks(path, staged) do
+    config = UserConfig.read_map!(path)
+
+    cond do
+      # Antigravity keeps ControlKeel's hooks under a key of their own.
+      Map.has_key?(config, "controlkeel-governance") ->
+        case Map.delete(config, "controlkeel-governance") do
+          rest when rest == %{} -> File.rm!(path)
+          rest -> File.write!(path, Jason.encode!(rest, pretty: true) <> "\n")
+        end
+
+      Map.has_key?(config, "hooks") ->
+        merge_hooks_json!(%{}, path, hook_commands(UserConfig.read_map!(staged)["hooks"]))
+
+      true ->
+        :ok
+    end
+
+    :ok
+  rescue
+    # Not readable as JSON, so nothing was ever merged into it.
+    UserConfig.Error -> :ok
+  end
+
+  defp hook_commands(%{"command" => command}) when is_binary(command), do: [command]
+  defp hook_commands(%{} = map), do: map |> Map.values() |> hook_commands()
+  defp hook_commands(list) when is_list(list), do: Enum.flat_map(list, &hook_commands/1)
+  defp hook_commands(_other), do: []
 
   # After a project-scoped install, add the exact repo-relative paths CK wrote
   # to the managed .gitignore block. Specific subpaths (not parent dirs) are
@@ -484,7 +521,10 @@ defmodule ControlKeel.Skills.Installer do
       ".devin/hooks/"
     )
 
-    File.cp!(Path.join(plan.output_dir, ".devin/README.md"), Path.join(devin_root, "README.md"))
+    copy_generated_file!(
+      Path.join(plan.output_dir, ".devin/README.md"),
+      Path.join(devin_root, "README.md")
+    )
 
     if scope == "project" do
       maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
@@ -523,12 +563,12 @@ defmodule ControlKeel.Skills.Installer do
         File.mkdir_p!(config_root)
         File.mkdir_p!(commands_root)
 
-        File.cp!(
+        copy_generated_file!(
           Path.join(plan.output_dir, ".clinerules/controlkeel.md"),
           Path.join(rules_root, "controlkeel.md")
         )
 
-        File.cp!(
+        copy_generated_file!(
           Path.join(plan.output_dir, ".clinerules/workflows/controlkeel-review.md"),
           Path.join(workflows_root, "controlkeel-review.md")
         )
@@ -604,10 +644,16 @@ defmodule ControlKeel.Skills.Installer do
     guarded? = plugin_version_downgrade?(src_plugin_json, dest_plugin_json)
 
     unless guarded? do
-      copy_tree_contents(
-        Path.join(plan.output_dir, ".cursor-plugin"),
-        Path.join(project_root, ".cursor-plugin")
-      )
+      source = Path.join(plan.output_dir, ".cursor-plugin")
+      destination = Path.join(project_root, ".cursor-plugin")
+
+      # A ControlKeel plugin from before installs were recorded: replace it once,
+      # as those releases did. From then on the record protects edited files.
+      if ck_plugin?(dest_plugin_json) and
+           not InstalledFiles.recorded?(source, dest_plugin_json),
+         do: remove_counterparts(source, destination)
+
+      copy_tree_contents(source, destination)
     end
 
     maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
@@ -710,12 +756,12 @@ defmodule ControlKeel.Skills.Installer do
       json: ["mcp.json"]
     )
 
-    File.cp!(
+    copy_generated_file!(
       Path.join(plan.output_dir, "pi-extension.json"),
       Path.join(project_root, "pi-extension.json")
     )
 
-    File.cp!(Path.join(plan.output_dir, "PI.md"), Path.join(project_root, "PI.md"))
+    copy_generated_file!(Path.join(plan.output_dir, "PI.md"), Path.join(project_root, "PI.md"))
 
     {:ok,
      %{
@@ -770,12 +816,15 @@ defmodule ControlKeel.Skills.Installer do
     File.mkdir_p!(warp_root)
     copy_skills(skills, compat_root)
 
-    File.cp!(
+    copy_generated_file!(
       Path.join(plan.output_dir, ".warp/controlkeel-mcp.json"),
       Path.join(warp_root, "controlkeel-mcp.json")
     )
 
-    File.cp!(Path.join(plan.output_dir, ".warp/README.md"), Path.join(warp_root, "README.md"))
+    copy_generated_file!(
+      Path.join(plan.output_dir, ".warp/README.md"),
+      Path.join(warp_root, "README.md")
+    )
 
     if scope == "project" do
       maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
@@ -798,7 +847,11 @@ defmodule ControlKeel.Skills.Installer do
     workflow_root = Path.join(project_root, "goose/workflow_recipes")
     File.mkdir_p!(workflow_root)
     copy_tree_contents(Path.join(plan.output_dir, "goose"), Path.join(project_root, "goose"))
-    File.cp!(Path.join(plan.output_dir, ".goosehints"), Path.join(project_root, ".goosehints"))
+
+    copy_generated_file!(
+      Path.join(plan.output_dir, ".goosehints"),
+      Path.join(project_root, ".goosehints")
+    )
 
     merge_json_file!(
       Path.join(plan.output_dir, ".mcp.json"),
@@ -982,15 +1035,11 @@ defmodule ControlKeel.Skills.Installer do
 
       {:ok, plan} = Exporter.export("github-repo", project_root, scope: scope)
 
-      copy_tree_contents(
-        Path.join(plan.output_dir, ".github"),
-        Path.join(project_root, ".github")
-      )
-
-      copy_tree_contents(
-        Path.join(plan.output_dir, ".vscode"),
-        Path.join(project_root, ".vscode")
-      )
+      for dir <- [".github", ".vscode"] do
+        copy_tree_merging!(Path.join(plan.output_dir, dir), Path.join(project_root, dir),
+          json: ["mcp.json"]
+        )
+      end
 
       {:ok, %{target: "github-repo", scope: scope, destination: skill_root}}
     else
@@ -1271,17 +1320,91 @@ defmodule ControlKeel.Skills.Installer do
     )
   end
 
-  defp copy_tree_contents(source_root, destination_root) do
-    File.mkdir_p!(destination_root)
+  defp ck_plugin?(plugin_json) do
+    with {:ok, body} <- File.read(plugin_json),
+         {:ok, %{"name" => "controlkeel"}} <- Jason.decode(body) do
+      true
+    else
+      _ -> false
+    end
+  end
 
-    source_root
-    |> File.ls!()
-    |> Enum.each(fn entry ->
+  defp remove_counterparts(source_root, destination_root) do
+    for entry <- map_dir_listing(source_root) do
       source = Path.join(source_root, entry)
       destination = Path.join(destination_root, entry)
-      File.rm_rf!(destination)
-      copy_path!(source, destination)
+
+      if File.dir?(source),
+        do: remove_counterparts(source, destination),
+        else: File.rm(destination)
+    end
+  end
+
+  # Copy a generated tree into a host folder the user also keeps files in, such
+  # as `.cursor/rules` or `.github`. Only files ControlKeel wrote are replaced or
+  # retired; everything else in the folder stays.
+  defp copy_tree_contents(source_root, destination_root) do
+    InstalledFiles.update(source_root, fn installed ->
+      retire_recorded_files(source_root, destination_root, installed)
+      copy_tree(source_root, destination_root, installed)
     end)
+  end
+
+  # Files an earlier release installed here and this one no longer ships, at any
+  # depth: a removed skill is a whole folder.
+  defp retire_recorded_files(source_root, destination_root, installed) do
+    root = Path.expand(destination_root)
+
+    for path <- Map.keys(installed),
+        String.starts_with?(path, root <> "/"),
+        relative = Path.relative_to(path, root),
+        # Only folders this bundle also uses; others belong to other bundles.
+        source_root |> Path.join(hd(Path.split(relative))) |> File.exists?() or
+          Path.dirname(relative) == ".",
+        not File.exists?(Path.join(source_root, relative)),
+        InstalledFiles.unchanged?(installed, path) do
+      File.rm(path)
+      remove_empty_parents(Path.dirname(path), root)
+    end
+  end
+
+  defp remove_empty_parents(dir, root) do
+    if dir != root and File.rmdir(dir) == :ok, do: remove_empty_parents(Path.dirname(dir), root)
+  end
+
+  defp copy_generated_file!(source, destination) do
+    InstalledFiles.update(source, &copy_file(source, destination, &1))
+  end
+
+  defp copy_tree(source_root, destination_root, installed) do
+    File.mkdir_p!(destination_root)
+    entries = File.ls!(source_root)
+
+    Enum.reduce(entries, installed, fn entry, installed ->
+      source = Path.join(source_root, entry)
+      destination = Path.join(destination_root, entry)
+
+      if File.dir?(source),
+        do: copy_tree(source, destination, installed),
+        else: copy_file(source, destination, installed)
+    end)
+  end
+
+  defp copy_file(source, destination, installed) do
+    if not File.exists?(destination) or InstalledFiles.unchanged?(installed, destination) or
+         ck_named?(source) do
+      File.mkdir_p!(Path.dirname(destination))
+      File.cp!(source, destination)
+      InstalledFiles.record(installed, destination)
+    else
+      installed
+    end
+  end
+
+  # Generated names nobody else would pick, and skills, which have a manifest.
+  defp ck_named?(source) do
+    String.starts_with?(Path.basename(source), ["controlkeel-", "controlkeel.", "ck-"]) or
+      "skills" in (source |> InstalledFiles.path_in_bundle() |> Path.split())
   end
 
   defp replace_directory!(source_root, destination_root) do
@@ -1317,25 +1440,21 @@ defmodule ControlKeel.Skills.Installer do
   # `script_prefix` (for example `.codex/hooks/`). Entries may be Claude-style
   # groups (`%{"hooks" => [...]}`) or Cursor-style flat commands. User hooks
   # survive; pass `%{}` as the source to strip ControlKeel's entries only.
-  defp merge_hooks_json!(source, destination_path, script_prefix) do
+  # `ours` is that prefix, or a list of the exact commands to replace.
+  defp merge_hooks_json!(source, destination_path, ours) do
     source =
       case source do
         %{} = map -> map
         path when is_binary(path) -> path |> File.read!() |> Jason.decode!()
       end
 
-    existing =
-      with {:ok, contents} <- File.read(destination_path),
-           {:ok, %{} = decoded} <- Jason.decode(contents) do
-        decoded
-      else
-        _ -> %{}
-      end
+    existing = UserConfig.read_map!(destination_path)
 
     owned? = fn
       %{"command" => command} when is_binary(command) ->
-        String.contains?(command, script_prefix <> "ck-") or
-          String.contains?(command, script_prefix <> "controlkeel-")
+        if is_list(ours),
+          do: command in ours,
+          else: String.contains?(command, [ours <> "ck-", ours <> "controlkeel-"])
 
       _ ->
         false
@@ -1433,13 +1552,7 @@ defmodule ControlKeel.Skills.Installer do
   defp replace_json_keys!(source_path, destination_path) do
     source = source_path |> File.read!() |> Jason.decode!()
 
-    existing =
-      with {:ok, contents} <- File.read(destination_path),
-           {:ok, %{} = decoded} <- Jason.decode(contents) do
-        decoded
-      else
-        _ -> %{}
-      end
+    existing = UserConfig.read_map!(destination_path)
 
     File.mkdir_p!(Path.dirname(destination_path))
 
@@ -1462,6 +1575,10 @@ defmodule ControlKeel.Skills.Installer do
           {:ok, contents} <- [File.read(Path.join(destination_root, name))],
           into: %{},
           do: {name, contents}
+
+    # Checked before anything is copied, so a file we cannot merge stops the
+    # install without leaving it half done.
+    for name <- shared, do: UserConfig.read_map!(Path.join(destination_root, name))
 
     copy_tree_contents(source_root, destination_root)
 
@@ -1550,11 +1667,7 @@ defmodule ControlKeel.Skills.Installer do
       |> File.read!()
       |> Jason.decode!()
 
-    existing =
-      case File.read(destination_path) do
-        {:ok, contents} -> Jason.decode!(contents)
-        _ -> %{}
-      end
+    existing = UserConfig.read_map!(destination_path)
 
     updated =
       Map.merge(existing, source, fn _key, left, right ->
@@ -1611,6 +1724,24 @@ defmodule ControlKeel.Skills.Installer do
     end
   end
 
+  @doc """
+  Removes ControlKeel's managed block from the project's instruction files,
+  leaving the rest of each file. A file that held nothing else is deleted.
+  """
+  def remove_managed_instructions(project_root) do
+    for name <- ["AGENTS.md", "CLAUDE.md"],
+        path = Path.join(project_root, name),
+        {:ok, existing} <- [File.read(path)],
+        {prefix, _block, suffix} <- [split_managed_block(existing)] do
+      case [prefix, suffix] |> Enum.reject(&(&1 == "")) |> Enum.join("\n\n") do
+        "" -> File.rm(path)
+        contents -> File.write(path, String.trim_trailing(contents) <> "\n")
+      end
+    end
+
+    :ok
+  end
+
   defp upsert_managed_block(existing, generated) do
     block = Enum.join([@managed_agents_start, generated, @managed_agents_end], "\n")
 
@@ -1629,10 +1760,17 @@ defmodule ControlKeel.Skills.Installer do
   defp split_managed_block(existing) do
     with {start_index, _} <- :binary.match(existing, @managed_agents_start),
          {end_index, _} <- :binary.match(existing, @managed_agents_end) do
-      prefix = String.slice(existing, 0, start_index) |> String.trim_trailing()
+      # `:binary.match` returns byte offsets, so slice by bytes: slicing by
+      # character corrupts files with any non-ASCII text above the block.
       suffix_start = end_index + byte_size(@managed_agents_end)
-      suffix = String.slice(existing, suffix_start..-1//1) |> String.trim_leading()
-      block = String.slice(existing, start_index, suffix_start - start_index)
+      prefix = existing |> binary_part(0, start_index) |> String.trim_trailing()
+      block = binary_part(existing, start_index, suffix_start - start_index)
+
+      suffix =
+        existing
+        |> binary_part(suffix_start, byte_size(existing) - suffix_start)
+        |> String.trim_leading()
+
       {prefix, block, suffix}
     else
       _ -> nil

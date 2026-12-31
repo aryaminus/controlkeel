@@ -161,11 +161,13 @@ defmodule ControlKeel.CLI.Help do
         "controlkeel findings",
         "controlkeel findings --severity high",
         "controlkeel findings translate",
-        "controlkeel approve <finding-id>"
+        "controlkeel approve <finding-id>",
+        "controlkeel allow <finding-id>"
       ],
       next_steps: [
         "Start with `controlkeel findings` to see what is open or blocked.",
         "Use `findings translate` if you want the output rewritten into plain English.",
+        "`approve` records a decision. To let a blocked shell command run, a person types `controlkeel allow <finding-id>` in their own terminal; it covers that exact command for 15 minutes.",
         "Approval only clears the governance gate when the workflow allows it; some findings still require real remediation."
       ],
       related: ["review", "run", "policy"]

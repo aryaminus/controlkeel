@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.4.57 — 2026-12-31
+
+### What's changed
+
+- feat(governance): let a person allow one blocked command from their terminal (#408)
+- fix(scanner): allow times in file names, commit ids in variables and … (#419)
+
+## v0.4.56 — 2026-12-31
+
+### What's changed
+
+- fix(hooks): read the CLI's real reply so gates and warnings work (#405)
+
 ## v0.4.55 — 2026-12-31
 
 ### What's changed

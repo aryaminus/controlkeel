@@ -18,6 +18,13 @@ defmodule ControlKeel.Scanner.FastPath do
   @type input :: map()
   @destructive_shell_patterns [
     %{
+      id: "governance.allow_needs_person",
+      regex:
+        ~r/\bcontrolkeel["']?[\s\\]+["']?allow["']?[\s\\]+["']?[\d$`]|\bxargs\b[^\n]*\bcontrolkeel["']?[\s\\]+["']?allow\b/,
+      message: "Only a person can allow a blocked command, from their own terminal.",
+      recovery: "Ask the user to run the `controlkeel allow` command themselves, then retry."
+    },
+    %{
       id: "destructive.shell.git_checkout_repo_wide",
       regex: ~r/\bgit\s+checkout\s+--\s+\./,
       message:

@@ -7,6 +7,7 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
   alias ControlKeel.MCP.Tools.CkContext
   alias ControlKeel.MCP.Tools.CkValidate
   alias ControlKeel.Mission
+  alias ControlKeel.Mission.CommandApproval
   alias ControlKeel.Platform
   alias ControlKeel.Project.Root
   import ControlKeel.CLI, except: [run_command: 2]
@@ -180,6 +181,27 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
 
       {:error, reason} ->
         {:error, "Failed to approve finding: #{inspect(reason)}"}
+    end
+  end
+
+  def run_command(%{command: :allow, args: [finding_id]}, project_root) do
+    with :ok <- require_person(),
+         {:ok, _binding, session, _mode} <- ensure_local_project(project_root),
+         {:ok, parsed_id} <- parse_id(finding_id),
+         %{} = finding <- Mission.get_finding(parsed_id) || {:error, :not_found},
+         true <- finding.session_id == session.id || {:error, :wrong_session},
+         %CommandApproval{} = blocked <-
+           CommandApproval.for_finding(finding) || {:error, :no_command},
+         true <- CommandApproval.allowable?(blocked.rule_ids) || {:error, :not_allowable},
+         :ok <- confirm_allow(blocked),
+         {:ok, _} <-
+           CommandApproval.approve(blocked, finding, System.get_env("USER") || "terminal") do
+      {:ok,
+       [
+         "Allowed for #{CommandApproval.minutes()} minutes. Ask the agent to retry the same command."
+       ]}
+    else
+      {:error, reason} -> {:error, allow_error(reason)}
     end
   end
 
@@ -467,4 +489,57 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
       {:ok, ["Findings in plain English:", "" | tl(lines)]}
     end
   end
+
+  # Agents run commands without a terminal, and most set one of these variables.
+  @agent_variables ~w(CLAUDECODE AI_AGENT CODEX_SANDBOX CURSOR_AGENT GEMINI_CLI OPENCODE)
+
+  defp require_person do
+    terminal? =
+      case :io.getopts(:standard_io) do
+        options when is_list(options) -> Keyword.get(options, :stdin, false) == true
+        _ -> false
+      end
+
+    if terminal? and not Enum.any?(@agent_variables, &System.get_env/1),
+      do: :ok,
+      else: {:error, :needs_person}
+  end
+
+  defp confirm_allow(blocked) do
+    IO.puts("""
+    Blocked command: #{blocked.content_bytes} bytes, last tried #{blocked.updated_at}
+
+    #{Enum.join(CommandApproval.explain(blocked), "\n")}
+
+    This lets that exact command run in this project for #{CommandApproval.minutes()} minutes.
+    The command itself isn't stored, so check it in your agent's window first.
+    """)
+
+    case IO.gets("Type allow to continue: ") do
+      answer when is_binary(answer) ->
+        if String.trim(answer) == "allow", do: :ok, else: {:error, :declined}
+
+      _ ->
+        {:error, :declined}
+    end
+  end
+
+  defp allow_error(:needs_person),
+    do:
+      "Only a person can allow a blocked command. Run this in your own terminal window, outside the agent."
+
+  defp allow_error(:declined), do: "Nothing was allowed."
+  defp allow_error(:not_found), do: "Finding not found."
+  defp allow_error(:invalid_id), do: "Finding id must be an integer."
+
+  defp allow_error(:wrong_session),
+    do: "That finding does not belong to the current governed session."
+
+  defp allow_error(:no_command),
+    do: "That number isn't from a blocked shell command. Use the one in the agent's message."
+
+  defp allow_error(:not_allowable),
+    do: "This rule can't be allowed. If you need the command, run it yourself."
+
+  defp allow_error(reason), do: "Failed to allow the command: #{inspect(reason)}"
 end

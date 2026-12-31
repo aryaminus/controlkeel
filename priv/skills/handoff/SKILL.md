@@ -74,7 +74,7 @@ Transfer in-progress work to another agent or execution context with full state 
    - **Assumptions** — decisions made without explicit human confirmation that the receiving agent should be aware of
    - **Resume hint** — the single most important thing the next agent should do first
 
-4. Call `ck_goal` (mode: `read`) to confirm the goal record is current. If it has drifted from what was actually worked on, update it with `ck_goal` (mode: `record`) before handing off.
+4. Call `ck_goal` (mode: `list`) to confirm the goal record is current. If it has drifted from what was actually worked on, record the new goal with `ck_goal` (mode: `record`) and close the old one (mode: `update_status`) before handing off.
 
 5. Call `ck_route` to determine the best agent or execution mode for the remaining work. Provide the remaining task list and any constraints.
 

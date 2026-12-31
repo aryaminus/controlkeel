@@ -793,6 +793,9 @@ defmodule ControlKeel.CLI.Parser do
       ["approve", finding_id] ->
         {:ok, %{command: :approve, options: %{}, args: [finding_id]}}
 
+      ["allow", finding_id] ->
+        {:ok, %{command: :allow, options: %{}, args: [finding_id]}}
+
       ["proofs" | rest] ->
         parse_with_switches(:proofs, rest, @proofs_switches)
 

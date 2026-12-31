@@ -66,6 +66,7 @@ RUN arch=$(uname -m) && \
     mix assets.setup && mix assets.deploy
 
 COPY config/runtime.exs config/
+COPY rel rel
 RUN mix release
 
 # ---- Runtime Stage ----
@@ -77,7 +78,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 RUN mkdir -p /data && chown nobody:root /app /data
-ENV MIX_ENV=prod
+# `nobody` has no usable home, so state needs a writable place.
+ENV MIX_ENV=prod \
+    CONTROLKEEL_HOME=/data \
+    DATABASE_PATH=/data/controlkeel.db
 
 COPY --from=build --chown=nobody:root /app/_build/prod/rel/controlkeel ./
 
