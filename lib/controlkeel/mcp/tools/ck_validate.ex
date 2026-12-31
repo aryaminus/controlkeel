@@ -1,6 +1,8 @@
 defmodule ControlKeel.MCP.Tools.CkValidate do
   @moduledoc false
 
+  require Logger
+
   alias ControlKeel.Scanner.AutoFix
   alias ControlKeel.Intent.Domains
   alias ControlKeel.Learning.OutcomeTracker
@@ -74,7 +76,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
       {result, permission} = normalized |> FastPath.scan() |> apply_permission(normalized)
       persisted = if permission == :allowed, do: [], else: result.findings
       finding_ids = maybe_persist(normalized, persisted)
-      record_block(normalized, result, finding_ids)
+      recorded? = record_block(normalized, result, finding_ids)
       maybe_record_security_scan_outcome(normalized, result)
       trust_advisory = trust_policy_advisory(normalized["task_id"])
       precedent = lookup_precedent(normalized, result.findings)
@@ -83,7 +85,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
        result
        |> public_result(trust_advisory, precedent)
        |> Map.put("allowed_by_person", permission == :allowed)
-       |> Map.put("allow_command", allow_command(permission, finding_ids))}
+       |> Map.put("allow_command", allow_command(permission, recorded? && finding_ids))}
     end
   end
 
@@ -230,7 +232,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
 
     rule_ids = blocking_rules(result)
 
-    if CommandApproval.permitted?(session_id, sha256, rule_ids) do
+    if permitted?(session_id, sha256, rule_ids) do
       findings =
         Enum.map(result.findings, fn
           %{decision: "block"} = finding -> %{finding | decision: "warn"}
@@ -256,16 +258,34 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
          %Scanner.Result{decision: "block"} = result,
          [_ | _] = finding_ids
        ) do
-    CommandApproval.record_block(
-      session_id,
-      ControlKeel.Policy.Snapshot.hash(content),
-      byte_size(content),
-      blocking_rules(result),
-      finding_ids
+    match?(
+      {:ok, _},
+      CommandApproval.record_block(
+        session_id,
+        ControlKeel.Policy.Snapshot.hash(content),
+        byte_size(content),
+        blocking_rules(result),
+        finding_ids
+      )
     )
+  rescue
+    error -> permission_unavailable(error)
   end
 
-  defp record_block(_normalized, _result, _finding_ids), do: :ok
+  defp record_block(_normalized, _result, _finding_ids), do: false
+
+  # If permissions can't be read or saved, the command stays blocked. Raising
+  # would lose the block, and the hook lets commands through when this fails.
+  defp permitted?(session_id, sha256, rule_ids) do
+    CommandApproval.permitted?(session_id, sha256, rule_ids)
+  rescue
+    error -> permission_unavailable(error)
+  end
+
+  defp permission_unavailable(error) do
+    Logger.warning("[validate] command permissions unavailable: #{Exception.message(error)}")
+    false
+  end
 
   defp blocking_rules(result) do
     for(f <- result.findings, f.decision == "block", do: f.rule_id) |> Enum.uniq()

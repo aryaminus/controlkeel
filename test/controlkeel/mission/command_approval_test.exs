@@ -187,6 +187,17 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
     assert %{"decision" => "block", "allow_command" => nil} = validate(session, "rm -rf /")
   end
 
+  test "a missing permissions table keeps the block", %{session: session} do
+    Repo.query!("ALTER TABLE command_approvals RENAME TO command_approvals_away")
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert %{"decision" => "block", "allow_command" => nil} = validate(session, @command)
+      end)
+
+    assert log =~ "command permissions unavailable"
+  end
+
   test "text about the command isn't blocked", %{session: session} do
     assert validate(session, "echo 'see controlkeel allow <finding-id>'")["decision"] == "allow"
   end
