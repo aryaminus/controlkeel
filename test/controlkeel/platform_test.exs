@@ -252,7 +252,7 @@ defmodule ControlKeel.PlatformTest do
   end
 
   test "a JSON reply is recorded and an error reply is retried, then marked failed" do
-    reply = Jason.encode!(%{"received" => String.duplicate("x", 500)})
+    reply = Jason.encode!(%{"received" => String.duplicate("e\u0301", 500)})
 
     for {status, expected, attempts} <- [{200, "delivered", 1}, {500, "failed", 3}] do
       workspace = workspace_fixture()
@@ -275,7 +275,8 @@ defmodule ControlKeel.PlatformTest do
       assert [delivery] = Platform.list_deliveries(workspace.id)
       assert delivery.status == expected
       assert delivery.response_code == status
-      assert delivery.response_body == String.slice(reply, 0, 255)
+      assert String.starts_with?(reply, delivery.response_body)
+      assert length(String.codepoints(delivery.response_body)) == 255
       assert delivery.attempts == attempts
     end
   end

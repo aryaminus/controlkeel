@@ -1057,12 +1057,22 @@ defmodule ControlKeel.Platform do
     )
   end
 
+  # Postgres counts code points, and rejects invalid UTF-8 and NUL bytes.
+  defp storable_reply(text) do
+    text
+    |> String.replace_invalid()
+    |> String.replace(<<0>>, "")
+    |> String.codepoints()
+    |> Enum.take(@stored_reply_length)
+    |> Enum.join()
+  end
+
   defp delivery_outcome({:ok, response}) do
     delivered? = response.status in 200..299
 
     %{
       response_code: response.status,
-      response_body: response.body |> to_string() |> String.slice(0, @stored_reply_length),
+      response_body: response.body |> to_string() |> storable_reply(),
       status: if(delivered?, do: "delivered", else: "failed"),
       next_retry_at: nil
     }
@@ -1070,7 +1080,7 @@ defmodule ControlKeel.Platform do
 
   defp delivery_outcome({:error, reason}) do
     %{
-      response_body: reason |> inspect() |> String.slice(0, @stored_reply_length),
+      response_body: reason |> inspect() |> storable_reply(),
       status: "failed",
       next_retry_at: nil
     }
