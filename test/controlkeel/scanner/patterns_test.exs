@@ -149,9 +149,12 @@ defmodule ControlKeel.Scanner.PatternsTest do
       for {rule_id, content} <- [
             {"security.sql_injection", ~s("SELECT * FROM users WHERE id=" + id)},
             {"security.sql_injection", ~s("SELECT * FROM " + table)},
+            {"security.sql_injection", "~s(SELECT * FROM users WHERE id = ) <> id"},
             {"security.sql_injection", ~s(`SELECT * FROM users WHERE id=${id}`)},
             {"security.code_execution", ~s(subprocess.run(command, shell=True\))},
             {"security.code_execution", ~s(subprocess.run("ls " + path, shell=True\))},
+            {"security.code_execution",
+             ~S|subprocess.run("printf \", %s\" " + user_input, shell=True)|},
             {"security.code_execution", ~s(subprocess.run(f"ls {path}", shell=True\))},
             {"secret.hardcoded_credential", "password: 'correct horse battery staple'"},
             {"secret.hardcoded_credential", "password: 'hunter2hunter2.'"}

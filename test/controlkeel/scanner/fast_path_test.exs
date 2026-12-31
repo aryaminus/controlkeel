@@ -102,7 +102,11 @@ defmodule ControlKeel.Scanner.FastPathTest do
             "rm -rf .cache build",
             "rm -rf .expo/types",
             "rm -rf /tmp/build-1.2.0 /private/tmp/dev/out/chain-*",
-            ~s(rm -rf "/tmp/build")
+            ~s(rm -rf "/tmp/build"),
+            ~s(rm -rf "/tmp/my build"),
+            "rm -rf /tmp/build 2>/dev/null",
+            "rm -rf /tmp/build > /dev/null 2>&1",
+            "rm -rf /tmp/build # clean up"
           ] do
         refute rm_flagged?(content), content
       end
@@ -127,6 +131,9 @@ defmodule ControlKeel.Scanner.FastPathTest do
             "rm -rf /tmp",
             "rm -rf /tmp/*",
             "rm -rf /tmp/../etc",
+            ~S(rm -rf /tmp/a/\.\./\.\./etc),
+            "rm -rf /tmp/a 2>/dev/null /etc",
+            ~s(rm -rf "/tmp/a /etc),
             "rm -rf /tmp/a /etc",
             "rm -rf /tmp/a; rm -rf /etc"
           ] do

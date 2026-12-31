@@ -406,11 +406,11 @@ defmodule ControlKeel.Scanner.FastPath do
   defp temporary_cleanup?("destructive.shell.rm_rf_repo_scope", match) do
     targets =
       match
-      |> String.split()
+      |> String.replace(~r/\s#.*$/, "")
+      |> String.replace(~r/\s\d*>>?\s*(?:\/dev\/null)?(?=\s|$)/, " ")
+      |> shell_words()
       |> Enum.drop(1)
       |> Enum.reject(&String.starts_with?(&1, "-"))
-      |> Enum.map(&String.trim(&1, "\""))
-      |> Enum.map(&String.trim(&1, "'"))
 
     targets != [] and
       Enum.all?(targets, fn target ->
@@ -422,6 +422,14 @@ defmodule ControlKeel.Scanner.FastPath do
   end
 
   defp temporary_cleanup?(_id, _match), do: false
+
+  # Unreadable quoting and backslash escapes (`\\.\\.`) give no words, so
+  # nothing is exempt.
+  defp shell_words(command) do
+    if String.contains?(command, "\\"), do: [], else: OptionParser.split(command)
+  rescue
+    _error -> []
+  end
 
   defp security_workflow_findings(normalized) do
     kind = normalized["kind"] || "code"
