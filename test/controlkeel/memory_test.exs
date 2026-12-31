@@ -65,6 +65,42 @@ defmodule ControlKeel.MemoryTest do
     assert result.semantic_available == true
   end
 
+  # Postgres rejected this while the column was varchar(255).
+  test "a full-size embedding is stored and read back" do
+    session = session_fixture()
+
+    assert {:ok, record} =
+             Memory.record(%{
+               workspace_id: session.workspace_id,
+               session_id: session.id,
+               record_type: "decision",
+               title: "Embedding size",
+               summary: "Stored at the size real providers return",
+               source_type: "test",
+               source_id: "embedding-size"
+             })
+
+    values = for i <- 1..1536, do: i / 1536
+
+    %ControlKeel.Memory.Embedding{}
+    |> ControlKeel.Memory.Embedding.changeset(%{
+      memory_record_id: record.id,
+      provider: "test",
+      model: "full-size",
+      dimensions: 1536,
+      embedding: values
+    })
+    |> ControlKeel.Repo.insert!()
+
+    stored =
+      ControlKeel.Repo.get_by!(ControlKeel.Memory.Embedding,
+        memory_record_id: record.id,
+        model: "full-size"
+      )
+
+    assert stored.embedding == values
+  end
+
   test "record/1 updates an existing source record instead of duplicating it" do
     session = session_fixture()
 
