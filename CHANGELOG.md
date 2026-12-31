@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.51 — 2026-12-31
+
+### What's changed
+
+- fix(scanner): stop blocking ordinary shell paths and runtime secrets (#396)
+
 ## v0.4.50 — 2026-12-30
 
 ### What's changed
