@@ -6,13 +6,26 @@ defmodule ControlKeel.Scanner.Patterns do
 
   def detect(content, input, rules) when is_binary(content) and is_list(rules) do
     Enum.flat_map(rules, fn
-      %Rule{matcher: %{"type" => "regex", "patterns" => patterns}} = rule ->
-        detect_rule(content, input, rule, List.wrap(patterns))
+      %Rule{matcher: %{"type" => "regex", "patterns" => patterns} = matcher} = rule ->
+        if applies_to_path?(matcher, input),
+          do: detect_rule(content, input, rule, List.wrap(patterns)),
+          else: []
 
       _rule ->
         []
     end)
   end
+
+  # `path_pattern` limits a language-specific rule to files of that language.
+  # Without a path the language is unknown, so the rule stays quiet.
+  defp applies_to_path?(%{"path_pattern" => pattern}, input) do
+    case Map.get(input, "path") do
+      path when is_binary(path) -> Regex.match?(Regex.compile!(pattern), path)
+      _ -> false
+    end
+  end
+
+  defp applies_to_path?(_matcher, _input), do: true
 
   defp detect_rule(content, input, rule, patterns) do
     patterns

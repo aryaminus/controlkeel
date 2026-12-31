@@ -8,6 +8,50 @@ defmodule ControlKeel.Scanner.PatternsTest do
     {:ok, rules: PackLoader.load!("baseline")}
   end
 
+  describe "language-specific rules" do
+    @go "quality.go_ignored_error"
+    @python "quality.python_unpinned_dependency"
+
+    test "the Go rule reads only Go files", %{rules: rules} do
+      content = "status, body, _ = call(url)"
+
+      for input <- [
+            %{"kind" => "shell"},
+            %{"kind" => "code"},
+            %{"kind" => "code", "path" => "client.py"}
+          ] do
+        refute Enum.any?(Patterns.detect(content, input, rules), &(&1.rule_id == @go))
+      end
+
+      go = Patterns.detect("value, _ := load(path)", %{"path" => "cmd/main.go"}, rules)
+      assert Enum.any?(go, &(&1.rule_id == @go))
+    end
+
+    test "the Python dependency rule reads only requirements files", %{rules: rules} do
+      for {content, input} <- [
+            {"cat > notes.txt", %{"kind" => "shell"}},
+            {"cat >> ~/notes.md <<'E'\nhello\nE", %{"kind" => "shell"}},
+            {"ls", %{"kind" => "shell"}},
+            {"hello", %{"kind" => "text", "path" => "notes.txt"}}
+          ] do
+        refute Enum.any?(Patterns.detect(content, input, rules), &(&1.rule_id == @python)),
+               content
+      end
+    end
+
+    test "unpinned requirements are found on any line", %{rules: rules} do
+      for path <- ["requirements.txt", "app/requirements-dev.txt", "requirements/base.in"],
+          line <- ["requests>=2.0", "requests", "requests[socks] > 2", "requests  # http"] do
+        findings = Patterns.detect("flask==3.0.0\n#{line}\n", %{"path" => path}, rules)
+        assert Enum.any?(findings, &(&1.rule_id == @python)), "#{path}: #{line}"
+      end
+
+      pinned = "# web\nflask==3.0.0\nrequests~=2.31\n\n-r base.txt\n"
+      findings = Patterns.detect(pinned, %{"path" => "requirements.txt"}, rules)
+      refute Enum.any?(findings, &(&1.rule_id == @python))
+    end
+  end
+
   test "detects AWS-style access keys", %{rules: rules} do
     content = ~s(export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE")
 

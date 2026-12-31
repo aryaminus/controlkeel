@@ -53,7 +53,43 @@ defmodule ControlKeel.Scanner.Entropy do
     identifier_with_optional_arity?(candidate) or
       migration_path?(content, candidate) or
       url_path_fragment?(content, candidate) or
-      plain_path_value?(content, candidate)
+      plain_path_value?(content, candidate) or
+      plain_name?(content, candidate)
+  end
+
+  # A dated file name or slug, a bare UUID, or a flag with a small number.
+  defp plain_name?(content, candidate) do
+    (word_slug?(candidate) or uuid?(candidate) or numeric_flag?(candidate)) and
+      not credential_context?(content, candidate)
+  end
+
+  # Prefixes that vendors put on real tokens, which can otherwise read as words.
+  @token_prefix ~r/^(?:sk|pk|rk|xox[a-z]|xapp|gh[a-z]|github_pat|glpat|whsec|hf|npm|pypi|dop|shp[a-z]+)[-_]/i
+
+  # `books-to-read-in-2026` or `Overview_2026-01-31_1234567890_name`: at least
+  # three parts, each one a single-case word or a plain number.
+  defp word_slug?(candidate) do
+    parts = String.split(candidate, ["-", "_"], trim: true)
+
+    length(parts) >= 3 and
+      Enum.all?(parts, &Regex.match?(~r/^(?:[A-Z]?[a-z]{1,14}|[0-9]{1,10})$/, &1)) and
+      Enum.count(parts, &Regex.match?(~r/^[A-Za-z]{3,}$/, &1)) >= 2 and
+      not Regex.match?(@token_prefix, candidate)
+  end
+
+  defp uuid?(candidate) do
+    Regex.match?(
+      ~r/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      candidate
+    )
+  end
+
+  # `--virtual-time-budget=4000`
+  defp numeric_flag?(candidate) do
+    case Regex.run(~r/^--([a-z]+(?:-[a-z]+)*)=[0-9]{1,8}$/, candidate) do
+      [_, name] -> not credential_name?(name)
+      _ -> false
+    end
   end
 
   # The candidate may carry a `NAME=` or `--flag=` prefix, since `=` and `-` are
@@ -106,7 +142,7 @@ defmodule ControlKeel.Scanner.Entropy do
 
   # API or file paths made of plain words, plain numbers and UUIDs, such as a
   # GitHub `pulls/<n>/comments` path or a session directory. Words must be
-  # lowercase, Capitalized or UPPERCASE; base64 secrets mix case and digits
+  # lowercase, Capitalized, CamelCase or UPPERCASE; base64 secrets mix case and digits
   # inside a run, so they don't take this shape. A candidate right after a
   # credential keyword is never treated as a path.
   # One short lowercase id (a task id or short commit SHA) is also allowed;
@@ -164,7 +200,9 @@ defmodule ControlKeel.Scanner.Entropy do
     Regex.match?(~r/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, segment) or
       segment
       |> String.split(["-", "_", "."], trim: true)
-      |> Enum.all?(&Regex.match?(~r/^(?:[A-Z]?[a-z]+|[A-Z]{1,8}|\d+)$/, &1))
+      |> Enum.all?(
+        &Regex.match?(~r/^(?:[A-Z]?[a-z]+|(?:[A-Z][a-z]{3,}){2,4}|[A-Z]{1,8}|\d+)$/, &1)
+      )
   end
 
   defp migration_path?(content, candidate) do
@@ -176,7 +214,8 @@ defmodule ControlKeel.Scanner.Entropy do
   end
 
   defp identifier_with_optional_arity?(candidate) do
-    Regex.match?(~r/^[a-z][a-z0-9_]*(?:\/\d+)?$/, candidate)
+    Regex.match?(~r/^[a-z][a-z0-9_]*(?:\/\d+)?$/, candidate) and
+      not Regex.match?(~r/^(?:[sr]k_(?:live|test)|gh[pousr]|github_pat|whsec)_/, candidate)
   end
 
   defp url_path_fragment?(content, candidate) do
