@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.52 — 2026-12-31
+
+### What's changed
+
+- fix(scanner): run the Go and Python dependency rules only on their own files (#400)
+
 ## v0.4.51 — 2026-12-31
 
 ### What's changed
