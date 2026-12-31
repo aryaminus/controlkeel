@@ -1,6 +1,8 @@
 defmodule ControlKeel.Project.Binding do
   @moduledoc false
 
+  require Logger
+
   alias ControlKeel.Project.Root
   alias ControlKeel.Runtime.Paths
   alias ControlKeel.Utils
@@ -28,13 +30,27 @@ defmodule ControlKeel.Project.Binding do
       if File.exists?(Path.join(binding["project_root"], "controlkeel/project.json")) do
         {:error, :not_found}
       else
-        with {:ok, _binding} <- write(binding, root), do: ensure_mcp_wrapper(root)
+        with {:ok, _binding} <- write(binding, root),
+             :ok <- ensure_mcp_wrapper(root),
+             do: warn_attached(binding)
       end
     else
       # Nothing to follow; reading the binding reports anything wrong with it.
       _ -> :ok
     end
   end
+
+  # Some hosts store the full path of the MCP wrapper in their own config.
+  defp warn_attached(%{"attached_agents" => agents}) when agents != %{} do
+    names = agents |> Map.keys() |> Enum.map_join(", ", &String.replace(&1, "_", "-"))
+
+    Logger.warning(
+      "This project was moved. Run `controlkeel attach <agent>` again for: #{names}, " <>
+        "because their settings may still point to the old folder."
+    )
+  end
+
+  defp warn_attached(_binding), do: :ok
 
   def write(attrs, project_root \\ File.cwd!()) when is_map(attrs) do
     root = canonical_root(project_root)
