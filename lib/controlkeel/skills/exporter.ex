@@ -1591,8 +1591,9 @@ defmodule ControlKeel.Skills.Exporter do
     """
   end
 
-  # Submits the plan and returns at once. Waiting here for a person would tie the
-  # decision to the host's hook timeout, so the agent checks `ck_review_status`.
+  # Submits the plan and returns at once: waiting here for a person would tie the
+  # decision to the host's hook timeout. Hosts show the message to the person
+  # only, so it says how to hold the agent.
   @doc false
   def review_bridge_shell_contents(submitted_by) do
     """
@@ -1627,7 +1628,7 @@ defmodule ControlKeel.Skills.Exporter do
         printf '%s\\n' '{"systemMessage":"ControlKeel could not record this plan for review."}'
         ;;
       *)
-        printf '{"systemMessage":"Plan sent to ControlKeel as review %s. Approve it with: controlkeel review plan respond %s --decision approved. The agent should check ck_review_status before starting."}\\n' "$review_id" "$review_id"
+        printf '{"systemMessage":"Plan sent to ControlKeel as review %s. Approve it with: controlkeel review plan respond %s --decision approved. To hold the agent until then, tell it to check review %s first."}\\n' "$review_id" "$review_id" "$review_id"
         ;;
     esac
     exit 0
@@ -1656,7 +1657,7 @@ defmodule ControlKeel.Skills.Exporter do
     } catch { }
 
     if ($reviewId) {
-      $message = "Plan sent to ControlKeel as review $reviewId. Approve it with: controlkeel review plan respond $reviewId --decision approved. The agent should check ck_review_status before starting."
+      $message = "Plan sent to ControlKeel as review $reviewId. Approve it with: controlkeel review plan respond $reviewId --decision approved. To hold the agent until then, tell it to check review $reviewId first."
     } else {
       $message = "ControlKeel could not record this plan for review."
     }

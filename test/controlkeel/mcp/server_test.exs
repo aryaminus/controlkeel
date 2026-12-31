@@ -58,7 +58,7 @@ defmodule ControlKeel.MCP.ServerTest do
     end
 
     {:ok, output} = StringIO.open("")
-    {:ok, pid} = Server.start_link(start_reader: false, output: output)
+    pid = start_server(output)
     ref = Process.monitor(pid)
 
     # Holds the first tool call at its first database query until released.
@@ -99,10 +99,10 @@ defmodule ControlKeel.MCP.ServerTest do
   @tag :capture_log
   test "a tool call that dies is answered with an error" do
     {:ok, output} = StringIO.open("")
-    {:ok, pid} = Server.start_link(start_reader: false, output: output)
+    pid = start_server(output)
 
     :sys.replace_state(pid, fn state ->
-      task = Task.Supervisor.async_nolink(state.tasks, fn -> Process.sleep(:infinity) end)
+      task = Task.Supervisor.async_nolink(state.tasks, fn -> receive(do: (:never -> :ok)) end)
       Process.exit(task.pid, :kill)
       %{state | running: %{task.ref => ~s({"id":5,"method":"tools/call"})}}
     end)
@@ -159,6 +159,13 @@ defmodule ControlKeel.MCP.ServerTest do
                "serverInfo" => %{"name" => "controlkeel"}
              }
            } = Jason.decode!(line)
+  end
+
+  # Temporary, because these tests watch the server stop.
+  defp start_server(output) do
+    {Server, start_reader: false, output: output}
+    |> Supervisor.child_spec(restart: :temporary)
+    |> start_supervised!()
   end
 
   defp reply_ids(output) do
