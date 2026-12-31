@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.61 — 2026-12-31
+
+### What's changed
+
+- fix: moved projects, invented spend, cloud usage and a prompting migration (#424)
+
 ## v0.4.60 — 2026-12-31
 
 ### What's changed
