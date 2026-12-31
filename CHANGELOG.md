@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.53 — 2026-12-31
+
+### What's changed
+
+- fix(scanner): stop reading ordinary names as secrets, and catch lowercase ones (#397)
+
 ## v0.4.52 — 2026-12-31
 
 ### What's changed
