@@ -64,6 +64,13 @@ defmodule ControlKeel.Scanner.PatternsTest do
       assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
     end
 
+    for content <- [
+          ~S"~s|SELECT a \| b FROM items WHERE id = | <> id",
+          ~S"~s(SELECT a \) b FROM items WHERE id = ) <> id"
+        ] do
+      assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
+    end
+
     for note <- [", executable=python", "foo, executable=user_input"] do
       content = ~s|subprocess.run("ls", shell=True, env={"note": "#{note}"})|
       refute flagged?(content, rules, "security.code_execution", %{"path" => "a.py"}), content
