@@ -82,17 +82,9 @@ defmodule ControlKeel.Cloud.SyncEngineTest do
   end
 
   describe "a failed pull" do
-    defmodule FailingPull do
-      def post(url, _opts) do
-        if String.ends_with?(url, "/pull"),
-          do: {:ok, %{status: 503, body: %{}}},
-          else: {:ok, %{status: 200, body: %{}}}
-      end
-    end
-
     test "keeps the cursor so the window is fetched again" do
       previous = Application.get_env(:controlkeel, :cloud_sync_http_module)
-      Application.put_env(:controlkeel, :cloud_sync_http_module, FailingPull)
+      Application.put_env(:controlkeel, :cloud_sync_http_module, ControlKeel.FailingPullHTTP)
 
       on_exit(fn ->
         if previous,
@@ -118,7 +110,12 @@ defmodule ControlKeel.Cloud.SyncEngineTest do
       |> Ecto.Changeset.change(mission_workspace_id: workspace.id)
       |> ControlKeel.Repo.update!()
 
-      {:ok, pid} = GenServer.start(SyncEngine, interval_ms: 60_000)
+      pid =
+        start_supervised!(%{
+          id: :failed_pull_engine,
+          start: {GenServer, :start_link, [SyncEngine, [interval_ms: 60_000]]}
+        })
+
       cursor = ~U[2026-01-01 00:00:00Z]
 
       :sys.replace_state(pid, fn state ->
@@ -127,7 +124,6 @@ defmodule ControlKeel.Cloud.SyncEngineTest do
 
       assert {:ok, %{pull: %{error: "cloud returned 503"}}} = SyncEngine.force_sync(pid)
       assert :sys.get_state(pid).last_synced_at == cursor
-      GenServer.stop(pid, :normal)
     end
   end
 
