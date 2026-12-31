@@ -65,7 +65,15 @@ defmodule ControlKeel.Scanner.PatternsTest do
   defp assign(name, value), do: "export " <> name <> "=" <> value
 
   test "shell values read at run time are not hardcoded credentials", %{rules: rules} do
-    for value <- [~S|"$(cat /run/secrets/session)"|, ~S|"$SESSION_VALUE"|, ~S|"${CI_VALUE}"|] do
+    for value <- [
+          ~S|"$(cat /run/secrets/session)"|,
+          ~S|"$(< ~/.config/session)"|,
+          ~S|"$(printenv CI_VALUE)"|,
+          ~S|"$(openssl rand -hex 32)"|,
+          ~S|"$SESSION_VALUE"|,
+          ~S|"${CI_VALUE}"|,
+          ~S|"${session_value}"|
+        ] do
       content = assign("ADMIN_PASSWORD", value)
       refute flagged?(content, rules, "secret.hardcoded_credential"), content
 
@@ -82,6 +90,9 @@ defmodule ControlKeel.Scanner.PatternsTest do
           ~S|'$SESSION_VALUE'|,
           ~s|"$(echo #{@fake})"|,
           ~s|"$(cat x; echo #{@fake})"|,
+          ~s|"$(cat <<< #{@fake})"|,
+          ~s|"$(base64 -d #{@fake})"|,
+          ~s|"$(some-tool --value #{@fake})"|,
           ~s|"${X:-#{@fake}}"|,
           ~s|"$(cat x)#{@fake}"|,
           ~s|"$lower-#{@fake}"|

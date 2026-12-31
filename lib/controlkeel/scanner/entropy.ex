@@ -131,7 +131,7 @@ defmodule ControlKeel.Scanner.Entropy do
     case Enum.reject(segments, &path_segment?/1) do
       [id] ->
         media_file?(content, candidate, segments, id) or
-          digest_directory?(content, candidate, segments, id)
+          digest_directory?(content, value, segments, id)
 
       _ ->
         false
@@ -144,18 +144,19 @@ defmodule ControlKeel.Scanner.Entropy do
       Regex.match?(~r/#{Regex.escape(candidate)}\.[a-z][a-z0-9]{1,4}\b/, content)
   end
 
-  defp digest_directory?(content, candidate, segments, id) do
+  defp digest_directory?(content, value, segments, id) do
     length(segments) >= 4 and id != List.last(segments) and
       Regex.match?(~r/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/, id) and
-      local_path?(content, candidate)
+      local_path?(content, value)
   end
 
-  # The word holding the candidate starts with `/`, `~/`, `./` or `../`.
-  defp local_path?(content, candidate) do
+  # The word holding the path starts with `/`, `~/`, `./` or `../`. Takes the
+  # value without its `NAME=` or `--flag=` prefix, because words split at `=`.
+  defp local_path?(content, value) do
     content
     |> String.split(~r/[\s"'=]+/, trim: true)
     |> Enum.any?(fn word ->
-      String.contains?(word, candidate) and Regex.match?(~r/^(?:~|\.{1,2})?\//, word)
+      String.contains?(word, value) and Regex.match?(~r/^(?:~|\.{1,2})?\//, word)
     end)
   end
 

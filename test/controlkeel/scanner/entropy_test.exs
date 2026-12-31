@@ -58,7 +58,9 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "head #{@chapter}/launch-and-review.md",
             "node --env-file=/private/tmp/#{@day}/s/123456/scratchpad/local.env server.js",
             "ffprobe clips/raw/#{@clip}.mp4",
-            "node /opt/skills/2.1.0/#{@digest}/charts/scripts/check.js"
+            "node /opt/skills/2.1.0/#{@digest}/charts/scripts/check.js",
+            "tool --input=/opt/skills/#{@digest}/charts/scripts/check.js",
+            "INPUT=/opt/skills/#{@digest}/charts/scripts/check.js"
           ] do
         assert Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]) == [], content
       end
@@ -71,6 +73,8 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "curl hooks/incoming/#{@clip}/send-now",
             "curl api.example.test/v1/hooks/#{@digest}/send",
             "echo #{@digest}",
+            "tool --token=/opt/skills/#{@digest}/charts/scripts",
+            "tool --input=hooks/incoming/#{@digest}/send/now",
             "cat clips/raw/#{@clip}#{@clip}.mp4"
           ] do
         assert [_ | _] = Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]), content

@@ -45,12 +45,25 @@ defmodule ControlKeel.Scanner.Patterns do
       Path.extname(Map.get(input, "path") || "") in [".sh", ".bash", ".zsh"]
   end
 
+  # Commands that read a value from outside the script. Any other command could
+  # be handed the secret as an argument, so it isn't exempt.
+  @shell_value_readers Enum.join(
+                         [
+                           "(?:cat\\s+|<\\s*)[\\w.\\/~$-]+",
+                           "printenv\\s+[A-Za-z_]\\w*",
+                           "openssl\\s+rand(?:\\s+-(?:hex|base64))?\\s+\\d+",
+                           "gh\\s+auth\\s+token"
+                         ],
+                         "|"
+                       )
+
   # A double-quoted `$OTHER`, `${OTHER}` or `$(cat file)` is read at run time.
-  # Single quotes don't expand, `${X:-default}` can hold a literal, and
-  # `$(echo ...)` or `$(printf ...)` usually does, so those still count.
+  # Single quotes don't expand and `${X:-default}` can hold a literal, so those
+  # still count. So does a bare lowercase `$name`, which is also what a password
+  # starting with `$` looks like; `${name}` is unambiguous.
   defp shell_runtime_value?(match) do
     Regex.match?(
-      ~r/="(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\((?!\s*(?:echo|printf)\b)[^()|;&]*\))"$/,
+      ~r/="(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_]\w*\}|\$\(\s*(?:#{@shell_value_readers})\s*\))"$/,
       match
     )
   end
