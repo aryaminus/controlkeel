@@ -1612,16 +1612,20 @@ defmodule ControlKeel.Skills.Exporter do
   @doc false
   def review_bridge_powershell_contents(submitted_by) do
     """
+    # Windows PowerShell otherwise pipes text to programs as ASCII.
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [Console]::InputEncoding = $utf8
+    $OutputEncoding = $utf8
     $plan = [Console]::In.ReadToEnd()
     $tempPath = Join-Path $env:TEMP ("controlkeel-plan-" + [Guid]::NewGuid().ToString() + ".md")
 
     try {
-      Set-Content -Path $tempPath -Value $plan -NoNewline
+      Set-Content -Path $tempPath -Value $plan -NoNewline -Encoding UTF8
       if (-not $env:CONTROLKEEL_AGENT_ID) {
         $env:CONTROLKEEL_AGENT_ID = "#{submitted_by}"
       }
 
-      $submitOutput = Get-Content -Raw $tempPath | & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json
+      $submitOutput = Get-Content -Raw -Encoding UTF8 $tempPath | & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json
       $submitOutput | ForEach-Object { Write-Output $_ }
       $submitJson = $submitOutput | ConvertFrom-Json
 
@@ -2132,9 +2136,13 @@ defmodule ControlKeel.Skills.Exporter do
           esac
           ;;
         sort|tree)
-          case " $* " in
-            *" -"[!-]*o*|*" --o"*|*" --compress-program"*) return 1 ;;
-          esac
+          for ck_arg in "$@"; do
+            case "$ck_arg" in
+              --o*|--compress-program*) return 1 ;;
+              --*) ;;
+              -*o*) return 1 ;;
+            esac
+          done
           ;;
         find)
           case " $* " in
@@ -4519,7 +4527,7 @@ defmodule ControlKeel.Skills.Exporter do
     }
 
     function isBlocked(result: ValidationResult): boolean {
-      return result.allowed === false || result.decision === 'block' || result.findings?.some((finding) => ['critical', 'high'].includes(String(finding.severity))) === true
+      return result.allowed === false || result.decision === 'block'
     }
 
     function formatBlockedMessage(result: ValidationResult): string {

@@ -1856,6 +1856,8 @@ defmodule ControlKeel.SkillsTest do
       assert classify.("pwd\ngit push") == "check"
       assert classify.("sort -o out.txt in.txt") == "check"
       assert classify.("sort -uo out.txt in.txt") == "check"
+      assert classify.("sort in.txt -o data") == "check"
+      assert classify.("sort -u notes.txt") == "ro"
       assert classify.(~S(find . "-delete")) == "check"
       assert classify.(~S(find . \-delete)) == "check"
       assert classify.(~S(git diff "--output=patch")) == "check"
