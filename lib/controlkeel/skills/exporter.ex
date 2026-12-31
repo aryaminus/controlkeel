@@ -1522,7 +1522,7 @@ defmodule ControlKeel.Skills.Exporter do
     if printf '%s' "$result" | grep -q '"decision":"block"'; then
       ck_deny_reason=""
       if command -v jq >/dev/null 2>&1; then
-        ck_deny_reason=$(printf '%s' "$result" | jq -r '[.findings[]? | select(.decision == "block") | "\\(.rule_id): \\(.plain_message)"] | first // empty' 2>/dev/null)
+        ck_deny_reason=$(printf '%s' "$result" | jq -r '[(.data // .) | .findings[]? | select(.decision == "block") | "\\(.rule_id): \\(.plain_message)"] | first // empty' 2>/dev/null)
       fi
       if [ -n "$ck_deny_reason" ]; then
         ck_allow=$(printf '%s' "$result" | jq -r '(.data // .) | .allow_command // empty' 2>/dev/null)

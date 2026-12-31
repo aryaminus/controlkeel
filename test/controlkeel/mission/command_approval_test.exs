@@ -76,7 +76,11 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
           "rm -rf /",
           @command <> " && rm -rf /",
           "controlkeel allow 12",
-          "echo allow | script -q /dev/null controlkeel allow 12"
+          "echo allow | script -q /dev/null controlkeel allow 12",
+          "env -u CLAUDECODE /usr/local/bin/controlkeel  allow 12",
+          ~s(controlkeel allow "12"),
+          ~s("controlkeel" "allow" $id),
+          "controlkeel allow $(cat id)"
         ] do
       result = validate(session, command)
       assert %{"decision" => "block", "allow_command" => nil} = result, command
@@ -86,6 +90,34 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
       Repo.get_by!(CommandApproval, content_sha256: ControlKeel.Policy.Snapshot.hash("rm -rf /"))
 
     assert {:error, :not_allowable} = CommandApproval.approve(row, "person")
+  end
+
+  test "no finding of a partly destructive command can be used", %{session: session} do
+    command = @command <> "; rm -rf /"
+    validate(session, command)
+
+    findings = Mission.list_session_findings(session.id, %{})
+    assert length(findings) >= 2
+
+    for finding <- findings do
+      row = CommandApproval.for_finding(finding)
+      assert {:error, :not_allowable} = CommandApproval.approve(row, "person")
+    end
+
+    assert validate(session, command)["decision"] == "block"
+  end
+
+  test "using a permission adds no findings", %{session: session} do
+    {:ok, approval} = session |> blocked(@command) |> CommandApproval.approve("person")
+    before = length(Mission.list_session_findings(session.id, %{}))
+
+    assert validate(session, @command)["allowed_by_person"]
+    assert length(Mission.list_session_findings(session.id, %{})) == before
+    assert Repo.get!(CommandApproval, approval.id).use_count == 1
+  end
+
+  test "text about the command isn't blocked", %{session: session} do
+    assert validate(session, "echo 'see controlkeel allow <finding-id>'")["decision"] == "allow"
   end
 
   test "the command text isn't stored", %{session: session} do
