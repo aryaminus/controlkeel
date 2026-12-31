@@ -186,10 +186,14 @@ defmodule ControlKeel.Scanner.PatternsTest do
     test "leave ordinary content alone", %{rules: rules} do
       for content <- [
             "SELECT id FROM items WHERE state <> ? AND n < i+1",
+            "label = ~s{status: } <> name # SELECT id FROM items",
             "~s|SELECT id FROM items WHERE COALESCE(score, 0) <> 1|",
             "~s(SELECT id FROM items WHERE COALESCE(score, 0) <> 1)",
             "grep -E 'SELECT id FROM \\w+' notes.txt",
             ~s(subprocess.run("git ls-files src", shell=True\)),
+            ~s|subprocess.run("ls", shell=True, executable = "/bin/sh")|,
+            ~s|subprocess.run("ls", shell=True, executable=None)|,
+            ~s|subprocess.run("ls", shell=True, env={"note": "executable=python"})|,
             "wrongPassword: 'That password did not open the file.'",
             "wrongPassword: 'Этот пароль не открыл файл.'"
           ] do
@@ -210,6 +214,8 @@ defmodule ControlKeel.Scanner.PatternsTest do
              ~S|subprocess.run("printf \", %s\" " + user_input, shell=True)|},
             {"security.code_execution",
              ~s|subprocess.run("ls", shell=True, executable=user_input)|},
+            {"security.code_execution",
+             ~s|subprocess.run("ls", shell=True, env=dict(a=1), executable=user_input)|},
             {"security.code_execution", ~s(subprocess.run(f"ls {path}", shell=True\))},
             {"secret.hardcoded_credential", "password: 'correct horse battery staple'"},
             {"secret.hardcoded_credential", "password: 'hunter2hunter2.'"}

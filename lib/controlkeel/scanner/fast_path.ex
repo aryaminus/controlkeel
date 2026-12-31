@@ -408,7 +408,7 @@ defmodule ControlKeel.Scanner.FastPath do
     targets =
       match
       |> String.replace(~r/\s#.*$/, "")
-      |> String.replace(~r/\s(?:\d*|&)>>?\s*(?:&\d|\/dev\/null)(?=\s|$)/, " ")
+      |> String.replace(~r/\s(?:\d*|&)>>?\s*(?:&\d|[^\s&;|<>]+)(?=\s|$)/, " ")
       |> shell_words()
       |> Enum.drop(1)
       |> Enum.reject(&String.starts_with?(&1, "-"))

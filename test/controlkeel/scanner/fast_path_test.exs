@@ -106,6 +106,8 @@ defmodule ControlKeel.Scanner.FastPathTest do
             ~s(rm -rf "/tmp/my build"),
             "rm -rf /tmp/build 2>/dev/null",
             "rm -rf /tmp/build > /dev/null 2>&1",
+            "rm -rf /tmp/build > /tmp/cleanup.log",
+            "rm -rf /tmp/build 2> /tmp/errors",
             "rm -rf /tmp/build # clean up"
           ] do
         refute rm_flagged?(content), content
@@ -136,6 +138,7 @@ defmodule ControlKeel.Scanner.FastPathTest do
             "rm -rf /tmp/a 2>&1 /etc",
             "rm -rf /tmp/a &>/dev/null /etc",
             "rm -rf 2>&1 /etc",
+            "rm -rf /tmp/a > /tmp/log /etc",
             ~s(rm -rf "/tmp/a /etc),
             "rm -rf /tmp/a /etc",
             "rm -rf /tmp/a; rm -rf /etc"
