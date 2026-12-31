@@ -414,6 +414,9 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           TAG="${GITHUB_REF_NAME}"
           NPM_NAME=$(node -p "require('./packages/npm/controlkeel/package.json').name")
+          # setup-node points this scope at GitHub Packages, and a scoped
+          # setting wins over a plain --registry.
+          NPMJS="--${NPM_NAME%%/*}:registry=https://registry.npmjs.org"
 
           echo "=== Channel verification for ${TAG} ==="
 
@@ -426,7 +429,7 @@ jobs:
             FAIL=1
           fi
 
-          if npm view "${NPM_NAME}@${VERSION}" --registry=https://registry.npmjs.org version >/dev/null 2>&1; then
+          if npm view "${NPM_NAME}@${VERSION}" "$NPMJS" version >/dev/null 2>&1; then
             echo "PASS  npm ${NPM_NAME}@${VERSION}"
           else
             echo "FAIL  npm ${NPM_NAME}@${VERSION} not found"
@@ -455,7 +458,7 @@ jobs:
           # Install the published package the way a user would: being listed
           # does not prove that its binary download and checksum work.
           TRY_DIR=$(mktemp -d)
-          if npm install --prefix "$TRY_DIR" --registry=https://registry.npmjs.org "${NPM_NAME}@${VERSION}" \
+          if npm install --prefix "$TRY_DIR" "$NPMJS" "${NPM_NAME}@${VERSION}" \
             && INSTALLED=$("$TRY_DIR/node_modules/.bin/controlkeel" version) \
             && echo "$INSTALLED" | grep -qF "${VERSION}"; then
             echo "PASS  npm bootstrap runs ${INSTALLED}"
