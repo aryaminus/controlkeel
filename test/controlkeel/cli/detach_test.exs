@@ -360,6 +360,49 @@ defmodule ControlKeel.CLI.DetachTest do
     end
   end
 
+  test "detach deletes opencode.json only when ControlKeel created it", %{tmp: tmp} do
+    config = Path.join(tmp, "opencode.json")
+
+    attach = fn agent ->
+      parsed = %{command: :attach, args: [agent], options: %{project_root: tmp}}
+      capture_io(fn -> assert 0 == CLI.execute(parsed, project_root: tmp) end)
+    end
+
+    attach.("opencode")
+    created = File.read!(config)
+    assert created =~ "controlkeel"
+    run_detach(tmp, "opencode")
+    refute File.exists?(config)
+
+    # The user's own files, one of them the same as what ControlKeel writes.
+    record = Path.join(tmp, "controlkeel/installed-files.json")
+
+    for {body, left} <- [
+          {created, %{}},
+          {"{}", %{}},
+          {~s({"model":"a/b"}), %{"model" => "a/b"}}
+        ] do
+      File.rm(record)
+      File.write!(config, body)
+      attach.("opencode")
+      run_detach(tmp, "opencode")
+      assert config |> File.read!() |> Jason.decode!() == left
+    end
+  end
+
+  test "detach removes Pi prompts, also ones Pi moved from an older install", %{tmp: tmp} do
+    parsed = %{command: :attach, args: ["pi"], options: %{project_root: tmp}}
+    capture_io(fn -> assert 0 == CLI.execute(parsed, project_root: tmp) end)
+
+    prompts = Path.join(tmp, ".pi/prompts")
+    File.write!(Path.join(prompts, "controlkeel-last.md"), "from an older release")
+    File.write!(Path.join(prompts, "deploy.md"), "mine")
+
+    run_detach(tmp, "pi")
+    assert File.ls!(prompts) == ["deploy.md"]
+    refute File.exists?(Path.join(tmp, ".pi/mcp.json"))
+  end
+
   test "detach takes ControlKeel's hooks out of files that also hold the user's", %{tmp: tmp} do
     settings = Path.join(tmp, ".claude/settings.json")
     plugin = Path.join(tmp, ".cursor-plugin/hooks/hooks.json")

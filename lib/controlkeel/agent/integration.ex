@@ -280,11 +280,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Pi",
         category: "repo-native",
         description:
-          "Prepares a Pi-native review extension bundle, MCP config, browser review command flow, and a publishable npm extension package.",
+          "Prepares review prompts, skills, and MCP config for Pi, plus a publishable npm package with the prompts and skills.",
         attach_command: "controlkeel attach pi",
-        config_location: "Repository Pi config under `.pi/` plus `pi-extension.json`.",
+        config_location:
+          "Repository Pi config under `.pi/`. Pi 0.99 and newer reads `.pi/mcp.json`.",
         companion_delivery:
-          "Installs `.agents/skills`, `.pi/commands`, `.pi/mcp.json`, `pi-extension.json`, `PI.md`, and a publishable npm extension package for governed browser reviews.",
+          "Installs `.agents/skills`, `.pi/prompts`, `.pi/mcp.json`, and `AGENTS.md`; the npm package carries the prompts and skills.",
         preferred_target: "pi-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -299,14 +300,12 @@ defmodule ControlKeel.Agent.Integration do
         feedback_mode: "command_reply",
         artifact_surfaces: [
           ".agents/skills",
-          ".pi/controlkeel.json",
-          ".pi/commands/controlkeel-review.md",
-          ".pi/commands/controlkeel-submit-plan.md",
+          ".pi/prompts/controlkeel-review.md",
+          ".pi/prompts/controlkeel-submit-plan.md",
           ".pi/mcp.json",
-          "pi-extension.json",
           "package.json",
           "README.md",
-          "PI.md"
+          "AGENTS.md"
         ],
         runtime_transport: "pi_rpc",
         runtime_auth_owner: "agent",
@@ -514,7 +513,7 @@ defmodule ControlKeel.Agent.Integration do
           "Attaches MCP server and delivers native governance via OpenCode plugins, agents, commands, and instruction files.",
         attach_command: "controlkeel attach opencode",
         config_location:
-          "OpenCode MCP config and `.opencode/plugins/`, `.opencode/agents/`, `.opencode/commands/`.",
+          "Project `opencode.json` and `.opencode/plugins/`, `.opencode/agents/`, `.opencode/commands/`.",
         companion_delivery:
           "Exports a governance plugin, review agent profile, `/controlkeel-review` command set, MCP config, and a publishable npm plugin package.",
         preferred_target: "opencode-native",
@@ -535,7 +534,7 @@ defmodule ControlKeel.Agent.Integration do
           ".opencode/agents/controlkeel-operator.md",
           ".opencode/commands/controlkeel-review.md",
           ".opencode/commands/controlkeel-submit-plan.md",
-          ".opencode/mcp.json",
+          "opencode.json",
           "package.json",
           "index.js",
           "README.md",
@@ -1718,7 +1717,7 @@ defmodule ControlKeel.Agent.Integration do
       direct_install(
         "npm_plugin",
         "OpenCode npm plugin",
-        ~s|"plugin": ["@aryaminus/controlkeel-opencode"]|
+        ~s|"plugins": ["@aryaminus/controlkeel-opencode"]|
       )
     ]
   end
@@ -1746,12 +1745,12 @@ defmodule ControlKeel.Agent.Integration do
       direct_install("ck_attach", "CK attach", "controlkeel attach pi"),
       direct_install(
         "npm_extension",
-        "Pi npm extension",
+        "Pi npm package",
         "pi install npm:@aryaminus/controlkeel-pi-extension"
       ),
       direct_install(
         "npm_extension_short",
-        "Pi extension flag",
+        "Pi npm package for one run",
         "pi -e npm:@aryaminus/controlkeel-pi-extension"
       )
     ]
@@ -1931,7 +1930,7 @@ defmodule ControlKeel.Agent.Integration do
     ]
 
   defp default_artifact_surfaces(%{id: "opencode"}),
-    do: [".opencode/plugins", ".opencode/commands", ".opencode/mcp.json", "AGENTS.md"]
+    do: [".opencode/plugins", ".opencode/commands", "opencode.json", "AGENTS.md"]
 
   defp default_artifact_surfaces(%{id: "devin-terminal"}),
     do: [

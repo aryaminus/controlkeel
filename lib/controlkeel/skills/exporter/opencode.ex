@@ -2,6 +2,7 @@ defmodule ControlKeel.Skills.Exporter.OpenCode do
   @moduledoc false
 
   alias ControlKeel.Skills.Exporter, as: E
+  alias ControlKeel.Skills.Exporter.OpenCodePlugin
 
   def write(root, project_root, skills, opts) do
     compat_skill_root = Path.join(root, ".agents/skills")
@@ -9,7 +10,7 @@ defmodule ControlKeel.Skills.Exporter.OpenCode do
 
     plugin_path = Path.join(root, ".opencode/plugins/controlkeel-governance.ts")
     File.mkdir_p!(Path.dirname(plugin_path))
-    File.write!(plugin_path, E.opencode_plugin_contents())
+    File.write!(plugin_path, OpenCodePlugin.contents())
 
     agent_path = Path.join(root, ".opencode/agents/controlkeel-operator.md")
     File.mkdir_p!(Path.dirname(agent_path))
@@ -33,7 +34,7 @@ defmodule ControlKeel.Skills.Exporter.OpenCode do
     last_command_path = Path.join(root, ".opencode/commands/controlkeel-last.md")
     File.write!(last_command_path, E.host_last_command_contents("OpenCode"))
 
-    mcp_path = Path.join(root, ".opencode/mcp.json")
+    mcp_path = Path.join(root, "opencode.json")
 
     File.write!(
       mcp_path,
@@ -48,7 +49,7 @@ defmodule ControlKeel.Skills.Exporter.OpenCode do
     )
 
     package_entry_path = Path.join(root, "index.js")
-    File.write!(package_entry_path, E.opencode_package_entry_contents())
+    File.write!(package_entry_path, OpenCodePlugin.contents())
 
     package_readme_path = Path.join(root, "README.md")
     File.write!(package_readme_path, E.opencode_package_readme_contents())
@@ -79,8 +80,8 @@ defmodule ControlKeel.Skills.Exporter.OpenCode do
         "Copy `.opencode/plugins/` into your project's `.opencode/plugins/` directory (loaded automatically at startup).",
         "Copy `.opencode/agents/` into your project's `.opencode/agents/` directory for the governed review agent.",
         "Copy `.opencode/commands/` into your project's `.opencode/commands/` directory for the `/controlkeel-review`, `/controlkeel-submit-plan`, `/controlkeel-annotate`, and `/controlkeel-last` commands.",
-        "Merge `.opencode/mcp.json` into your `opencode.json` under the `mcp` key.",
-        "For direct npm plugin installs, add `\"plugin\": [\"@aryaminus/controlkeel-opencode\"]` to your `opencode.json`."
+        "Merge the `mcp` key of `opencode.json` into your project's `opencode.json`.",
+        "For direct npm plugin installs, add `\"plugins\": [\"@aryaminus/controlkeel-opencode\"]` to your `opencode.json` (`\"plugin\"` in OpenCode 1)."
       ]
     )
   end

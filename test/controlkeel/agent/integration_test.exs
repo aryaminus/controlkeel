@@ -203,8 +203,8 @@ defmodule ControlKeel.Agent.IntegrationTest do
     assert pi.auth_mode == "agent_runtime"
     assert pi.runtime_transport == "pi_rpc"
     assert pi.runtime_review_transport == "extension_rpc"
-    assert ".pi/commands/controlkeel-review.md" in pi.artifact_surfaces
-    assert ".pi/commands/controlkeel-submit-plan.md" in pi.artifact_surfaces
+    assert ".pi/prompts/controlkeel-review.md" in pi.artifact_surfaces
+    assert ".pi/prompts/controlkeel-submit-plan.md" in pi.artifact_surfaces
     assert ".pi/mcp.json" in pi.artifact_surfaces
     assert Enum.any?(pi.direct_install_methods, &(&1["command"] =~ "pi install npm:"))
 

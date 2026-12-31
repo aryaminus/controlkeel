@@ -747,21 +747,22 @@ defmodule ControlKeel.Skills.Installer do
      }}
   end
 
-  defp do_install(%SkillTarget{id: "pi-native"}, "project", project_root, skills, _opts) do
+  defp do_install(%SkillTarget{id: "pi-native"}, "project", project_root, skills, opts) do
     {:ok, plan} = Exporter.export("pi-native", project_root, scope: "project")
 
     copy_skills(skills, Path.join(project_root, ".agents/skills"))
+    move_pi_commands!(Path.join(project_root, ".pi"))
 
     copy_tree_merging!(Path.join(plan.output_dir, ".pi"), Path.join(project_root, ".pi"),
       json: ["mcp.json"]
     )
 
-    copy_generated_file!(
-      Path.join(plan.output_dir, "pi-extension.json"),
-      Path.join(project_root, "pi-extension.json")
-    )
+    maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
 
-    copy_generated_file!(Path.join(plan.output_dir, "PI.md"), Path.join(project_root, "PI.md"))
+    # Earlier releases wrote these, and Pi never read them.
+    for name <- ["pi-extension.json", "PI.md"] do
+      remove_untouched_file(Path.join(plan.output_dir, name), Path.join(project_root, name))
+    end
 
     {:ok,
      %{
@@ -873,6 +874,14 @@ defmodule ControlKeel.Skills.Installer do
   defp do_install(%SkillTarget{id: "opencode-native"}, "project", project_root, skills, opts) do
     {:ok, plan} = Exporter.export("opencode-native", project_root, scope: "project")
 
+    # Merged first, so a config we cannot parse stops the install before anything
+    # is copied. A file ControlKeel creates here is recorded as its own.
+    staged_config = Path.join(plan.output_dir, "opencode.json")
+    config_path = Path.join(project_root, "opencode.json")
+    copy_generated_file!(staged_config, config_path)
+    merge_json_file!(staged_config, config_path)
+    remove_unread_opencode_mcp(Path.join(project_root, ".opencode/mcp.json"))
+
     opencode_root = Path.join(project_root, ".opencode")
     compat_skills_root = Path.join(project_root, ".agents/skills")
     native_skills_root = compat_skills_root
@@ -889,13 +898,6 @@ defmodule ControlKeel.Skills.Installer do
     copy_tree_contents(Path.join(plan.output_dir, ".opencode/plugins"), plugins_root)
     copy_tree_contents(Path.join(plan.output_dir, ".opencode/agents"), agents_root)
     copy_tree_contents(Path.join(plan.output_dir, ".opencode/commands"), commands_root)
-
-    mcp_path = Path.join(opencode_root, "mcp.json")
-
-    merge_json_file!(
-      Path.join(plan.output_dir, ".opencode/mcp.json"),
-      mcp_path
-    )
 
     maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
 
@@ -1374,6 +1376,37 @@ defmodule ControlKeel.Skills.Installer do
 
   defp copy_generated_file!(source, destination) do
     InstalledFiles.update(source, &copy_file(source, destination, &1))
+  end
+
+  defp remove_untouched_file(source, destination) do
+    if InstalledFiles.untouched?(source, destination), do: File.rm(destination)
+  end
+
+  # Pi renames `.pi/commands` to `.pi/prompts` on start, but only while there is
+  # no `.pi/prompts`. Do the same before creating it, so the user's own commands
+  # move too instead of being left behind.
+  defp move_pi_commands!(pi_root) do
+    commands = Path.join(pi_root, "commands")
+    prompts = Path.join(pi_root, "prompts")
+
+    if File.dir?(commands) and not File.exists?(prompts), do: File.rename!(commands, prompts)
+
+    remove_ck_files!(
+      commands,
+      ~w(controlkeel-review.md controlkeel-submit-plan.md controlkeel-annotate.md controlkeel-last.md)
+    )
+  end
+
+  # Earlier releases put the MCP server in `.opencode/mcp.json`, which OpenCode
+  # never reads. Take the entry out, and the file too when it held nothing else.
+  defp remove_unread_opencode_mcp(path) do
+    with {:ok, body} <- File.read(path),
+         {:ok, %{"mcp" => %{"controlkeel" => _}} = config} <- Jason.decode(body) do
+      case pop_in(config, ["mcp", "controlkeel"]) do
+        {_entry, rest} when rest == %{"mcp" => %{}} -> File.rm!(path)
+        {_entry, rest} -> File.write!(path, Jason.encode!(rest, pretty: true) <> "\n")
+      end
+    end
   end
 
   defp copy_tree(source_root, destination_root, installed) do

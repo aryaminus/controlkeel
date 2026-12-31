@@ -1426,7 +1426,7 @@ defmodule ControlKeel.SkillsTest do
 
     assert {:ok, _} = Skills.install("opencode-native", tmp_dir, scope: "project")
 
-    opencode_mcp = Jason.decode!(File.read!(Path.join(tmp_dir, ".opencode/mcp.json")))
+    opencode_mcp = Jason.decode!(File.read!(Path.join(tmp_dir, "opencode.json")))
     command = get_in(opencode_mcp, ["mcp", "controlkeel", "command"])
 
     # The absolute wrapper path must never leak into the committable config.
@@ -1666,6 +1666,37 @@ defmodule ControlKeel.SkillsTest do
 
     test "the OpenCode npm package publishes the shared skill tree" do
       assert ".agents/skills" in Exporter.opencode_package_manifest()["files"]
+    end
+
+    test "the OpenCode plugin is one self-contained file for both installs", %{tmp_dir: tmp_dir} do
+      assert {:ok, plan} = Skills.export("opencode-native", tmp_dir, scope: "export")
+      plugin = File.read!(Path.join(plan.output_dir, "index.js"))
+
+      assert plugin ==
+               File.read!(
+                 Path.join(plan.output_dir, ".opencode/plugins/controlkeel-governance.ts")
+               )
+
+      # A local plugin has no node_modules, so only Node's own modules may be imported.
+      imports = Regex.scan(~r/^import .* from "(.+)"$/m, plugin, capture: :all_but_first)
+      assert imports != []
+      assert Enum.all?(imports, fn [name] -> String.starts_with?(name, "node:") end)
+
+      # OpenCode 2 needs an id and setup(); OpenCode 1 needs server().
+      assert plugin =~ ~s(id: "controlkeel.governance")
+      assert plugin =~ "async setup(ctx)"
+      assert plugin =~ "async server({ directory })"
+      refute Map.has_key?(Exporter.opencode_package_manifest(), "dependencies")
+    end
+
+    test "the Pi npm package declares prompts and skills that it contains", %{tmp_dir: tmp_dir} do
+      assert {:ok, plan} = Skills.export("pi-native", tmp_dir, scope: "export")
+      manifest = plan.output_dir |> Path.join("package.json") |> File.read!() |> Jason.decode!()
+
+      for path <- manifest["pi"]["prompts"] ++ manifest["pi"]["skills"] do
+        assert path in manifest["files"]
+        assert File.dir?(Path.join(plan.output_dir, path))
+      end
     end
 
     test "cursor plugin bundle ships skills from the shared tree", %{tmp_dir: tmp_dir} do
