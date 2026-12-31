@@ -58,6 +58,26 @@ defmodule ControlKeel.Scanner.PatternsTest do
     end
   end
 
+  test "nested SQL functions and quoted keyword text are read by their structure", %{rules: rules} do
+    for sql <- ["COALESCE(NULLIF(score, 0), 1)", "COALESCE(ABS(score), 0)"] do
+      content = "~s(SELECT #{sql} FROM items WHERE id = ) <> id"
+      assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
+    end
+
+    for content <- [
+          ~S"~s|SELECT a \| b FROM items WHERE id = | <> id",
+          ~S"~s(SELECT a \) b FROM items WHERE id = ) <> id",
+          ~S"~s(SELECT COALESCE(score, 0\) FROM items WHERE id = ) <> id"
+        ] do
+      assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
+    end
+
+    for note <- [", executable=python", "foo, executable=user_input"] do
+      content = ~s|subprocess.run("ls", shell=True, env={"note": "#{note}"})|
+      refute flagged?(content, rules, "security.code_execution", %{"path" => "a.py"}), content
+    end
+  end
+
   test "detects AWS-style access keys", %{rules: rules} do
     content = ~s(export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE")
 
@@ -186,8 +206,14 @@ defmodule ControlKeel.Scanner.PatternsTest do
     test "leave ordinary content alone", %{rules: rules} do
       for content <- [
             "SELECT id FROM items WHERE state <> ? AND n < i+1",
+            "label = ~s{status: } <> name # SELECT id FROM items",
+            "~s|SELECT id FROM items WHERE COALESCE(score, 0) <> 1|",
+            "~s(SELECT id FROM items WHERE COALESCE(score, 0) <> 1)",
             "grep -E 'SELECT id FROM \\w+' notes.txt",
             ~s(subprocess.run("git ls-files src", shell=True\)),
+            ~s|subprocess.run("ls", shell=True, executable = "/bin/sh")|,
+            ~s|subprocess.run("ls", shell=True, executable=None)|,
+            ~s|subprocess.run("ls", shell=True, env={"note": "executable=python"})|,
             "wrongPassword: 'That password did not open the file.'",
             "wrongPassword: 'Этот пароль не открыл файл.'"
           ] do
@@ -199,12 +225,17 @@ defmodule ControlKeel.Scanner.PatternsTest do
       for {rule_id, content} <- [
             {"security.sql_injection", ~s("SELECT * FROM users WHERE id=" + id)},
             {"security.sql_injection", ~s("SELECT * FROM " + table)},
+            {"security.sql_injection", "%Q{SELECT * FROM users WHERE id = } + params[:id]"},
             {"security.sql_injection", "~s(SELECT * FROM users WHERE id = ) <> id"},
             {"security.sql_injection", ~s(`SELECT * FROM users WHERE id=${id}`)},
             {"security.code_execution", ~s(subprocess.run(command, shell=True\))},
             {"security.code_execution", ~s(subprocess.run("ls " + path, shell=True\))},
             {"security.code_execution",
              ~S|subprocess.run("printf \", %s\" " + user_input, shell=True)|},
+            {"security.code_execution",
+             ~s|subprocess.run("ls", shell=True, executable=user_input)|},
+            {"security.code_execution",
+             ~s|subprocess.run("ls", shell=True, env=dict(a=1), executable=user_input)|},
             {"security.code_execution", ~s(subprocess.run(f"ls {path}", shell=True\))},
             {"secret.hardcoded_credential", "password: 'correct horse battery staple'"},
             {"secret.hardcoded_credential", "password: 'hunter2hunter2.'"}
