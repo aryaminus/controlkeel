@@ -13,7 +13,7 @@ defmodule ControlKeel.Project.Local do
     if Root.home_dir?(root) do
       {:error, :home_directory_not_allowed}
     else
-      case Binding.read(root) do
+      case with(:ok <- Binding.follow_move(root), do: Binding.read(root)) do
         {:ok, binding} ->
           case Mission.get_session(binding["session_id"]) do
             nil ->
@@ -38,12 +38,25 @@ defmodule ControlKeel.Project.Local do
   def load(project_root \\ File.cwd!()) do
     root = Root.resolve(project_root)
 
-    with {:ok, binding, _mode} <- Binding.read_effective(root),
+    with :ok <- Binding.follow_move(root),
+         {:ok, binding, _mode} <- Binding.read_effective(root),
          session when not is_nil(session) <- Mission.get_session_context(binding["session_id"]) do
-      {:ok, binding, session}
+      {:ok, binding, record_folder(session, root)}
     else
       nil -> {:error, :session_not_found}
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # Session lists filter on the recorded folder, so it has to follow a move.
+  defp record_folder(session, root) do
+    recorded = get_in(session.metadata || %{}, ["runtime_context", "project_root"])
+
+    if is_binary(recorded) and recorded not in ["", root] and not File.dir?(recorded) do
+      {:ok, _} = Mission.attach_session_runtime_context(session.id, %{"project_root" => root})
+      Mission.get_session_context(session.id)
+    else
+      session
     end
   end
 

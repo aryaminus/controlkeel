@@ -9,15 +9,30 @@ defmodule ControlKeel.Project.Binding do
   @compile_source_root Path.expand("../../..", __DIR__)
 
   def read(project_root \\ File.cwd!()) do
-    path = path(project_root)
+    read_path(path(project_root), canonical_root(project_root))
+  end
 
-    with true <- File.exists?(path) || {:error, :not_found},
-         {:ok, payload} <- File.read(path),
-         {:ok, decoded} <- Jason.decode(payload),
-         :ok <- validate(decoded, canonical_root(project_root)) do
-      {:ok, decoded}
+  @doc """
+  Updates the binding of a folder that was moved. A copy, whose original still
+  has its own binding, counts as `:not_found` so that it starts its own session.
+
+  `read/1` stays strict and only reports the mismatch: the MCP permission check
+  relies on it, and must not treat a binding that doesn't match as no binding.
+  """
+  def follow_move(project_root) do
+    root = canonical_root(project_root)
+
+    with {:ok, payload} <- File.read(path(root)),
+         {:ok, binding} <- Jason.decode(payload),
+         {:error, :project_root_mismatch} <- validate(binding, root) do
+      if File.exists?(Path.join(binding["project_root"], "controlkeel/project.json")) do
+        {:error, :not_found}
+      else
+        with {:ok, _binding} <- write(binding, root), do: ensure_mcp_wrapper(root)
+      end
     else
-      {:error, reason} -> {:error, reason}
+      # Nothing to follow; reading the binding reports anything wrong with it.
+      _ -> :ok
     end
   end
 

@@ -78,6 +78,18 @@ defmodule ControlKeel.Scanner.PatternsTest do
     end
   end
 
+  test "a method named exec is not code execution, but the function is", %{rules: rules} do
+    for {content, flagged} <- [
+          {"$db->exec($sql);", false},
+          {"db.exec(sql)", false},
+          {"exec($command);", true},
+          {"$x = exec($command);", true}
+        ] do
+      assert flagged?(content, rules, "security.code_execution", %{"path" => "a.php"}) == flagged,
+             content
+    end
+  end
+
   test "detects AWS-style access keys", %{rules: rules} do
     content = ~s(export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE")
 

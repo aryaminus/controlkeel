@@ -1033,6 +1033,23 @@ defmodule ControlKeel.Accounts do
     Repo.one(query) || 0
   end
 
+  @doc "What the org's agent runs recorded today (UTC) cost, in cents."
+  @spec org_spend_today_cents(integer()) :: non_neg_integer()
+  def org_spend_today_cents(org_id) when is_integer(org_id) do
+    midnight = DateTime.new!(Date.utc_today(), ~T[00:00:00], "Etc/UTC")
+
+    query =
+      from i in ControlKeel.Mission.Invocation,
+        join: s in Session,
+        on: s.id == i.session_id,
+        join: w in Workspace,
+        on: w.id == s.workspace_id,
+        where: w.org_id == ^org_id and i.inserted_at >= ^midnight,
+        select: coalesce(sum(i.estimated_cost_cents), 0)
+
+    Repo.one(query)
+  end
+
   @doc """
   Per-workspace spend within an org, sorted by spend descending.
 

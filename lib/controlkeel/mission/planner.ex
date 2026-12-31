@@ -170,7 +170,7 @@ defmodule ControlKeel.Mission.Planner do
         status: "in_progress",
         budget_cents: budget_cents,
         daily_budget_cents: daily_budget_cents(budget_cents),
-        spent_cents: estimated_spend(budget_cents),
+        spent_cents: 0,
         execution_brief: %{
           objective: objective,
           users: users,
@@ -232,7 +232,7 @@ defmodule ControlKeel.Mission.Planner do
         status: "in_progress",
         budget_cents: budget_cents,
         daily_budget_cents: daily_budget_cents(budget_cents),
-        spent_cents: estimated_spend(budget_cents),
+        spent_cents: 0,
         execution_brief: execution_brief,
         metadata: session_metadata
       },
@@ -790,8 +790,6 @@ defmodule ControlKeel.Mission.Planner do
 
   defp next_step("high"), do: "Generate a small first slice and keep the PR surface tight"
   defp next_step(_), do: "Ship the narrowest useful workflow and validate it quickly"
-
-  defp estimated_spend(budget_cents), do: min(div(max(budget_cents, 500), 5), 1_500)
 
   defp daily_budget_cents(0), do: 0
   defp daily_budget_cents(budget_cents), do: budget_cents

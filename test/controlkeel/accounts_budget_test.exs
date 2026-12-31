@@ -79,6 +79,31 @@ defmodule ControlKeel.AccountsBudgetTest do
       assert Accounts.org_spend_cents(org.id) == 1000
     end
 
+    test "today's spend counts today's recorded runs in the org only", ctx do
+      for {workspace, cents, days_ago} <- [
+            {ctx.ws_a, 40, 0},
+            {ctx.ws_b, 2, 0},
+            {ctx.ws_b, 100, 2},
+            {ctx.ws_unaffil, 999, 0}
+          ] do
+        session = MissionFixtures.session_fixture(%{workspace: workspace})
+        at = DateTime.utc_now() |> DateTime.add(-days_ago, :day) |> DateTime.truncate(:second)
+
+        %ControlKeel.Mission.Invocation{inserted_at: at}
+        |> ControlKeel.Mission.Invocation.changeset(%{
+          source: "test",
+          tool: "model",
+          estimated_cost_cents: cents,
+          decision: "allow",
+          metadata: %{},
+          session_id: session.id
+        })
+        |> Repo.insert!()
+      end
+
+      assert Accounts.org_spend_today_cents(ctx.org.id) == 42
+    end
+
     test "ignores unaffiliated workspaces", %{org: org, ws_unaffil: solo} do
       total = Accounts.org_spend_cents(org.id)
       refute Repo.get!(ControlKeel.Mission.Workspace, solo.id).org_id == org.id

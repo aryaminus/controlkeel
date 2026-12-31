@@ -79,7 +79,7 @@ defmodule ControlKeel.Application do
       retention_scheduler_children() ++
       db_maintenance_children() ++
       autonomy_scheduler_children() ++
-      [ControlKeel.Cloud.RateLimiter, ControlKeel.Cloud.Usage.Meter] ++
+      [ControlKeel.Cloud.RateLimiter] ++
       [ControlKeel.Mcp.StreamableSessions] ++
       [
         {DNSCluster, query: Application.get_env(:controlkeel, :dns_cluster_query) || :ignore},

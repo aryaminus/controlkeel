@@ -8,10 +8,8 @@ defmodule ControlKeel.Repo.Migrations.BackfillPolicySetOrgOwnership do
   in listings, not re-appliable, yet still evaluating rules. This migration
   finishes the job:
 
-    1. If any org-less sets exist, the operator is asked to proceed (y/n).
-       Answering `n` (or anything but y/yes) raises and aborts the migrate
-       run so it can be retried later. Non-interactive runs (no stdin) get
-       :eof and proceed with the default.
+    1. It never prompts. Migrations also run when the MCP server starts, where
+       stdin carries protocol messages. Every assignment is logged instead.
     2. Each org-less set is adopted via the approved cascade: unique
        assignment-hint org -> sole org -> oldest org -> newly created default
        org. The default org uses the reserved local-mode slug from
@@ -37,8 +35,8 @@ defmodule ControlKeel.Repo.Migrations.BackfillPolicySetOrgOwnership do
   above has already replaced any NULLs, so the flip validates in place.
   No table rebuild (and no join-table dance) is needed.
 
-  Empty databases (fresh installs) have no org-less sets, so the prompt and
-  default-org creation never fire — new installations are provisioned by
+  Empty databases (fresh installs) have no org-less sets, so
+  default-org creation never fires — new installations are provisioned by
   `LocalDefaults` exactly as before. Fully self-contained: no app-code
   dependency, safe on fresh-DB runs.
   """
@@ -66,7 +64,6 @@ defmodule ControlKeel.Repo.Migrations.BackfillPolicySetOrgOwnership do
         Logger.info("policy_sets org backfill: nothing to backfill.")
 
       sets ->
-        confirm_backfill!(sets)
         backfill_sets(sets, org_ids)
     end
 
@@ -124,47 +121,11 @@ defmodule ControlKeel.Repo.Migrations.BackfillPolicySetOrgOwnership do
     end
   end
 
-  @doc """
-  Interactive gate: empty input (enter) and non-interactive EOF proceed with
-  the default; anything other than y/yes aborts the migration.
-
-  `:eof` must never be compared as a string (to_string yields "eof"), or a
-  headless release boot would abort mid-migration instead of taking the
-  [Y/n] default.
-  """
-  def proceed_answer?(:eof), do: true
-
-  def proceed_answer?(input) do
-    case input |> to_string() |> String.trim() |> String.downcase() do
-      "" -> true
-      answer -> answer in ["y", "yes"]
-    end
-  end
-
   def default_org_attrs do
     %{name: @default_org_name, slug: @default_org_slug, status: "active"}
   end
 
   # --- Backfill -------------------------------------------------------------
-
-  defp confirm_backfill!(sets) do
-    prompt = """
-    Found #{length(sets)} policy set(s) from an older ControlKeel version without an organization.
-
-    Proceed with the policy migration? Each set will be assigned to its applied
-    workspaces' organization, or the oldest organization in this database, and
-    policy ownership becomes required. [Y/n]
-    """
-
-    if proceed_answer?(IO.gets(prompt)) do
-      :ok
-    else
-      raise RuntimeError,
-            "Policy migration aborted by operator. Re-run `mix ecto.migrate` and answer y " <>
-              "to migrate old policy sets, or leave them unmigrated (they stay hidden " <>
-              "from the org settings Policy sets tab)."
-    end
-  end
 
   defp backfill_sets(sets, org_ids) do
     {default_org_id, created_default_org?} = maybe_create_default_org(org_ids)
