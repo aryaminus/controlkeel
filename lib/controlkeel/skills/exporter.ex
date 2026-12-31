@@ -1521,11 +1521,25 @@ defmodule ControlKeel.Skills.Exporter do
 
     if printf '%s' "$result" | grep -q '"decision":"block"'; then
       ck_deny_reason=""
+      ck_allow=""
       if command -v jq >/dev/null 2>&1; then
         ck_deny_reason=$(printf '%s' "$result" | jq -r '[(.data // .) | .findings[]? | select(.decision == "block") | "\\(.rule_id): \\(.plain_message)"] | first // empty' 2>/dev/null)
+        ck_allow=$(printf '%s' "$result" | jq -r '(.data // .) | .allow_command // empty' 2>/dev/null)
+      elif command -v python3 >/dev/null 2>&1; then
+        ck_deny_reason=$(printf '%s' "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('data') or d; print(next((f['rule_id'] + ': ' + f['plain_message'] for f in d.get('findings', []) if f.get('decision') == 'block'), ''))" 2>/dev/null)
+        ck_allow=$(printf '%s' "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('data') or d; print(d.get('allow_command') or '')" 2>/dev/null)
       fi
       if [ -n "$ck_deny_reason" ]; then
-        jq -cn --arg r "ControlKeel blocked this shell command (${ck_deny_reason}) If this is a false positive, rephrase the command or ask the user." '#{deny_template}'
+        ck_next="Do not reword it to get past this check. If it is really needed, ask the user to run it themselves."
+        if [ -n "$ck_allow" ]; then
+          ck_next="Do not reword it to get past this check. If this is a false positive, ask the user to run '${ck_allow}' in their own terminal, then retry the same command."
+        fi
+        ck_message="ControlKeel blocked this shell command (${ck_deny_reason}) ${ck_next}"
+        if command -v jq >/dev/null 2>&1; then
+          jq -cn --arg r "$ck_message" '#{deny_template}'
+        else
+          python3 -c 'import sys,json; print(sys.argv[1].replace("$r", json.dumps(sys.argv[2])))' '#{deny_template}' "$ck_message"
+        fi
         exit 0
       fi
       #{emit.(deny)}

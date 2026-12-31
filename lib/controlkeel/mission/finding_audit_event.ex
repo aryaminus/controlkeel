@@ -12,7 +12,7 @@ defmodule ControlKeel.Mission.FindingAuditEvent do
   alias ControlKeel.Accounts.User
   alias ControlKeel.Mission.Finding
 
-  @valid_events ~w(approved rejected escalated)
+  @valid_events ~w(approved rejected escalated command_allowed)
 
   schema "finding_audit_events" do
     field :event_type, :string
