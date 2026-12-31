@@ -142,6 +142,8 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "curl -H 'Authorization: Bearer #{@uuid}'",
             "PASSWORD=#{@uuid}",
             "DATABASE_URL=postgres://dev:unusual-horse-battery-staple-9@db.example.test/app",
+            "curl --user alice:unusual-horse-battery-staple-9 https://example.test",
+            ~s(curl -u "alice:unusual-horse-battery-staple-9" https://example.test),
             "git clone https://unusual-horse-battery-staple-9@example.test/a.git",
             "git clone https://#{@sha}@example.test/a.git",
             "git config remote.auth #{@sha}",

@@ -173,8 +173,14 @@ defmodule ControlKeel.Scanner.Entropy do
 
     Regex.match?(~r/\b(?:bearer|basic)\s+["']?#{escaped}/i, content) or
       url_password?(content, candidate) or
+      user_password?(content, escaped) or
       credential_flag_value?(content, escaped) or
       credential_assignment?(content, escaped)
+  end
+
+  # `curl -u user:<x>` and `--user user:<x>`.
+  defp user_password?(content, escaped) do
+    Regex.match?(~r/\s(?:-u|--(?:proxy-)?user)[\s=]*["']?[^\s:"']*:#{escaped}/, content)
   end
 
   # `scheme://user:<x>@host` or `scheme://<x>@host`.
