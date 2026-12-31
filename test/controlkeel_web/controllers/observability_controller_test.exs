@@ -199,14 +199,16 @@ defmodule ControlKeelWeb.ObservabilityControllerTest do
       assert String.starts_with?(csv, "session_id,")
     end
 
-    test "downloads a PDF audit log when a renderer is available", %{conn: conn} do
-      setup_fake_pdf_renderer()
-      session = session_fixture()
+    test "downloads an HTML report as an attachment, with titles escaped", %{conn: conn} do
+      session = session_fixture(%{title: "<script>alert(1)</script>"})
 
-      conn = get(conn, ~p"/observability/sessions/#{session.id}/audit-log/pdf")
+      conn = get(conn, ~p"/observability/sessions/#{session.id}/audit-log/html")
 
-      assert get_resp_header(conn, "content-type") |> hd() =~ "application/pdf"
-      assert response(conn, 200) =~ "%PDF-FAKE"
+      assert get_resp_header(conn, "content-type") |> hd() =~ "text/html"
+      assert get_resp_header(conn, "content-disposition") |> hd() =~ "attachment"
+      body = response(conn, 200)
+      assert body =~ "ControlKeel Audit Report"
+      refute body =~ "<script>alert"
     end
 
     test "records an audit.exported timeline event with the checksum", %{conn: conn} do
@@ -228,7 +230,9 @@ defmodule ControlKeelWeb.ObservabilityControllerTest do
 
       conn = get(conn, "/observability/sessions/#{session.id}/audit-log/xml")
 
-      assert json_response(conn, :bad_request) == %{"error" => "format must be json, csv, or pdf"}
+      assert json_response(conn, :bad_request) == %{
+               "error" => "format must be json, csv, or html"
+             }
     end
 
     test "returns 404 for an unknown session", %{conn: conn} do
@@ -316,19 +320,6 @@ defmodule ControlKeelWeb.ObservabilityControllerTest do
     end)
 
     :ok
-  end
-
-  defp setup_fake_pdf_renderer do
-    previous_renderer = Application.get_env(:controlkeel, :pdf_renderer)
-    Application.put_env(:controlkeel, :pdf_renderer, ControlKeel.TestSupport.FakePdfRenderer)
-
-    on_exit(fn ->
-      if previous_renderer do
-        Application.put_env(:controlkeel, :pdf_renderer, previous_renderer)
-      else
-        Application.delete_env(:controlkeel, :pdf_renderer)
-      end
-    end)
   end
 
   defp checksum(binary), do: :crypto.hash(:sha256, binary) |> Base.encode16(case: :lower)

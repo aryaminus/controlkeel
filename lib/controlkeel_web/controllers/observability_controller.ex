@@ -11,11 +11,11 @@ defmodule ControlKeelWeb.ObservabilityController do
   alias ControlKeel.Observability.Telemetry
   alias ControlKeel.Platform
 
-  @audit_formats ~w(json csv pdf)
+  @audit_formats ~w(json csv html)
   @audit_content_types %{
     "json" => "application/json",
     "csv" => "text/csv",
-    "pdf" => "application/pdf"
+    "html" => "text/html"
   }
 
   def export_session(conn, %{"id" => id}) do
@@ -54,7 +54,7 @@ defmodule ControlKeelWeb.ObservabilityController do
       {:error, :unsupported_format} ->
         conn
         |> put_status(:bad_request)
-        |> json(%{error: "format must be json, csv, or pdf"})
+        |> json(%{error: "format must be json, csv, or html"})
 
       {:error, :invalid_session_id} ->
         conn
@@ -65,11 +65,6 @@ defmodule ControlKeelWeb.ObservabilityController do
         conn
         |> put_status(:not_found)
         |> json(%{error: "session not found"})
-
-      {:error, :renderer_unavailable} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{error: "pdf_export_unavailable"})
 
       {:error, reason} ->
         Logger.error("audit export failed: #{inspect(reason)}")

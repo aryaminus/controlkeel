@@ -274,33 +274,15 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
   def run_command(%{command: :audit_log, args: [session_id], options: options}, _project_root) do
     with {:ok, parsed_id} <- parse_id(session_id),
          format <- options[:format] || "json",
-         true <- format in ["json", "csv", "pdf"] || {:error, :invalid_format},
-         {:ok, %{export: export, payload: payload}} <-
-           Platform.export_audit_log(parsed_id, format) do
-      lines =
-        case format do
-          "pdf" ->
-            [
-              "Audit log exported for session ##{parsed_id}.",
-              "Format: pdf",
-              "Checksum: #{export.checksum}",
-              "Artifact: #{export.artifact_path_or_ref}"
-            ]
-
-          _ ->
-            [payload]
-        end
-
-      {:ok, lines}
+         true <- format in ["json", "csv", "html"] || {:error, :invalid_format},
+         {:ok, %{payload: payload}} <- Platform.export_audit_log(parsed_id, format) do
+      {:ok, [payload]}
     else
       {:error, :invalid_id} ->
         {:error, "Session id must be an integer."}
 
       {:error, :invalid_format} ->
-        {:error, "Audit log format must be json, csv, or pdf."}
-
-      {:error, :renderer_unavailable} ->
-        {:error, "PDF renderer is unavailable in this runtime."}
+        {:error, "Audit log format must be json, csv, or html."}
 
       {:error, :not_found} ->
         {:error, "Session not found."}

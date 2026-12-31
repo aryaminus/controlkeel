@@ -926,7 +926,7 @@ defmodule ControlKeel.Platform do
 
   def export_audit_log(session_id, format), do: export_audit_log(session_id, format, [])
 
-  def export_audit_log(session_id, format, opts) when format in ["json", "csv", "pdf"] do
+  def export_audit_log(session_id, format, opts) when format in ["json", "csv", "html"] do
     with %Session{} = session <- Mission.get_session_context(session_id),
          {:ok, audit_log} <- Mission.audit_log(session_id),
          graph <- ensure_session_graph(session_id),

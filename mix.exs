@@ -75,7 +75,6 @@ defmodule ControlKeel.MixProject do
        depth: 1},
       {:req, "~> 0.5"},
       {:assent, "~> 0.3"},
-      {:chromic_pdf, "~> 1.17"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},

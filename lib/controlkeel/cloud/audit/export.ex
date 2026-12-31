@@ -3,7 +3,7 @@ defmodule ControlKeel.Cloud.Audit.Export do
   Structured audit-bundle exporter for SOC 2 / GDPR procurement.
 
   Distinct from `ControlKeel.AuditExports` which renders a single session's
-  audit log as JSON/CSV/PDF. This module aggregates everything a compliance
+  audit log as JSON/CSV/HTML. This module aggregates everything a compliance
   reviewer typically asks for across a workspace or an entire org over a time
   window:
 
