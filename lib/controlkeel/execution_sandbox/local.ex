@@ -209,7 +209,11 @@ defmodule ControlKeel.ExecutionSandbox.Local do
   end
 
   defp kill_port(port) do
-    # Port.close sends SIGTERM to the child on Unix.
+    # Closing the port alone would leave the child, and any agent it runs, alive.
+    with {:os_pid, os_pid} <- Port.info(port, :os_pid) do
+      ControlKeel.OsProcess.terminate_tree(os_pid)
+    end
+
     Port.close(port)
     # Drain the exit message so the mailbox stays clean.
     receive do

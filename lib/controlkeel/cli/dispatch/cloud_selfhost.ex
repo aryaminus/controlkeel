@@ -714,6 +714,9 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
   def run_command(%{command: :cloud_sync_push, options: _options}, _project_root) do
     case ControlKeel.Cloud.SyncEngine.force_sync() do
+      {:ok, %{push: %{error: reason}}} ->
+        {:error, "Cloud push failed: #{inspect(reason)}"}
+
       {:ok, %{push: %{pushed: n}}} ->
         {:ok, ["Pushed #{n} record(s) to cloud."]}
 
@@ -733,6 +736,9 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
   def run_command(%{command: :cloud_sync_pull, options: _options}, _project_root) do
     case ControlKeel.Cloud.SyncEngine.force_sync() do
+      {:ok, %{pull: %{error: reason}}} ->
+        {:error, "Cloud pull failed: #{inspect(reason)}"}
+
       {:ok, %{pull: pull_result}} ->
         applied = Map.get(pull_result, :inserted, 0) + Map.get(pull_result, :updated, 0)
         {:ok, ["Pulled and applied #{applied} record(s) from cloud."]}

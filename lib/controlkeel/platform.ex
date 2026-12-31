@@ -1010,58 +1010,68 @@ defmodule ControlKeel.Platform do
     body = Jason.encode!(delivery.payload)
     signature = sign_payload(body, delivery.webhook.secret)
 
-    result =
-      Enum.reduce_while(@retry_backoff_ms, {:error, :unreachable}, fn backoff_ms, _acc ->
-        if backoff_ms > 0 do
-          Process.sleep(backoff_ms)
-        end
+    {result, attempts} =
+      @retry_backoff_ms
+      |> Enum.with_index(1)
+      |> Enum.reduce_while(nil, fn {backoff_ms, attempt}, _acc ->
+        if backoff_ms > 0, do: Process.sleep(backoff_ms)
 
-        case Req.post(
-               url: delivery.webhook.url,
-               body: body,
-               headers: [
-                 {"content-type", "application/json"},
-                 {"user-agent", "ControlKeel/#{Application.spec(:controlkeel, :vsn) || "0.2.0"}"},
-                 {"x-controlkeel-event", delivery.event},
-                 {"x-controlkeel-signature", signature}
-               ],
-               receive_timeout: 5_000
-             ) do
-          {:ok, response} ->
-            {:halt, {:ok, response}}
-
-          {:error, reason} ->
-            {:cont, {:error, reason}}
+        case post_delivery(delivery, body, signature) do
+          {:ok, %{status: status}} = ok when status in 200..299 -> {:halt, {ok, attempt}}
+          other -> {:cont, {other, attempt}}
         end
       end)
 
     attrs =
-      case result do
-        {:ok, response} ->
-          %{
-            signature: signature,
-            response_code: response.status,
-            response_body: response.body |> to_string() |> String.slice(0, 1_000),
-            attempts: delivery.attempts + length(@retry_backoff_ms),
-            status: "delivered",
-            last_attempted_at: now(),
-            next_retry_at: nil
-          }
-
-        {:error, reason} ->
-          %{
-            signature: signature,
-            response_body: inspect(reason),
-            attempts: delivery.attempts + length(@retry_backoff_ms),
-            status: "failed",
-            last_attempted_at: now(),
-            next_retry_at: DateTime.add(now(), 300, :second)
-          }
-      end
+      Map.merge(
+        %{
+          signature: signature,
+          attempts: delivery.attempts + attempts,
+          last_attempted_at: now()
+        },
+        delivery_outcome(result)
+      )
 
     delivery
     |> IntegrationDelivery.changeset(attrs)
     |> Repo.update()
+  end
+
+  defp post_delivery(delivery, body, signature) do
+    Req.post(
+      url: delivery.webhook.url,
+      body: body,
+      headers: [
+        {"content-type", "application/json"},
+        {"user-agent", "ControlKeel/#{Application.spec(:controlkeel, :vsn) || "0.2.0"}"},
+        {"x-controlkeel-event", delivery.event},
+        {"x-controlkeel-signature", signature}
+      ],
+      receive_timeout: 5_000,
+      # The body is stored as text, so a JSON reply must not become a map.
+      decode_body: false,
+      # Retries are counted here; Req's own would hide them.
+      retry: false
+    )
+  end
+
+  defp delivery_outcome({:ok, response}) do
+    delivered? = response.status in 200..299
+
+    %{
+      response_code: response.status,
+      response_body: response.body |> to_string() |> String.slice(0, 1_000),
+      status: if(delivered?, do: "delivered", else: "failed"),
+      next_retry_at: nil
+    }
+  end
+
+  defp delivery_outcome({:error, reason}) do
+    %{
+      response_body: reason |> inspect() |> String.slice(0, 1_000),
+      status: "failed",
+      next_retry_at: nil
+    }
   end
 
   defp persist_audit_export(session_id, format, metadata) do

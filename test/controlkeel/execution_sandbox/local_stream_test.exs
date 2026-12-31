@@ -38,6 +38,17 @@ defmodule ControlKeel.ExecutionSandbox.LocalStreamTest do
     assert run.output =~ "boom"
   end
 
+  test "a timed-out child and what it started are really gone" do
+    pids = Path.join(tmp_dir(), "pids")
+    script = sh_script("sleep 60 & echo $$ $! > #{pids}; wait")
+
+    assert {:ok, %{timed_out: true}} = Local.run(script, [], timeout_ms: 1_500)
+
+    for pid <- pids |> File.read!() |> String.split() do
+      refute pid |> String.to_integer() |> ControlKeel.OsProcess.alive?()
+    end
+  end
+
   test "kill-on-result: terminates an idle child once the result file appears" do
     dir = tmp_dir()
     result_path = Path.join(dir, "result.json")
