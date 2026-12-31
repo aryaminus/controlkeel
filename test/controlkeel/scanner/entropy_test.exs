@@ -103,4 +103,86 @@ defmodule ControlKeel.Scanner.EntropyTest do
       end
     end
   end
+
+  describe "ordinary names" do
+    # Built at compile time, so the fixtures don't look like secrets in source.
+    @sha Base.encode16(:crypto.hash(:sha, "fixture"), case: :lower)
+    @short_hash binary_part(@sha, 0, 10)
+    @uuid Enum.join(["b9a03b32", "c585", "4e51", "a261", "af2dc0fe1bfe"], "-")
+
+    test "settings, flags, model names, branches and files are not tokens" do
+      for content <- [
+            "MAX_UPLOAD_BYTES=209715200 ./run.sh",
+            "MAX_OUTPUT_TOKENS=200000 ./run.sh",
+            "NODE_OPTIONS=--max-old-space-size=2048 npm test",
+            "lint --max-diagnostics=100",
+            "ls models/acme-embed-small-q8_0",
+            "ls acme/gemma-4-E2B-it-GGUF",
+            "head docs/15-legal-and-regulatory.md",
+            "grep SQLite3MultipleCiphers notes",
+            "git switch dependabot/npm_and_yarn/dev-tooling-#{@short_hash}",
+            "wc -c dist/__shared-#{@sha}.js",
+            "ls .claude/worktrees/agent-#{binary_part(@sha, 0, 17)}/packages",
+            "D=/private/tmp/dev/#{@uuid}/scratchpad/flowD",
+            "open builds #{@uuid}",
+            "gh api graphql -f id=PRRT_kwDOABcde487Iz0Dm",
+            "git show #{@sha}",
+            "git -C ../app log main..#{@sha}"
+          ] do
+        assert detect(content) == [], content
+      end
+    end
+
+    test "a credential in one of those shapes is still detected" do
+      for content <- [
+            "API_TOKEN=correct-horse-battery-9",
+            "tool --api-key acme-embed-small-q8_0",
+            "curl -H 'Authorization: Bearer #{@uuid}'",
+            "PASSWORD=#{@uuid}",
+            "git clone https://#{@sha}@example.test/a.git",
+            "git config remote.auth #{@sha}",
+            "C=#{@sha}",
+            "echo #{@sha}"
+          ] do
+        assert detect(content) != [], content
+      end
+    end
+
+    # A fixed seed, so the test always sees the same values.
+    test "random secrets are detected whatever they are made of" do
+      lower = Enum.to_list(?a..?z)
+      digits = Enum.to_list(?0..?9)
+      state = :rand.seed_s(:exsss, {1, 2, 3})
+
+      for alphabet <- [lower ++ digits, lower ++ digits ++ Enum.to_list(?A..?Z)], reduce: state do
+        state ->
+          {missed, state} =
+            Enum.reduce(1..500, {0, state}, fn _, {missed, state} ->
+              {value, state} = random(alphabet, 32, state)
+              {if(detect("echo #{value}") == [], do: missed + 1, else: missed), state}
+            end)
+
+          assert missed <= 10
+          state
+      end
+    end
+
+    defp random(alphabet, size, state) do
+      {chars, state} =
+        Enum.map_reduce(1..size, state, fn _, state ->
+          {index, state} = :rand.uniform_s(length(alphabet), state)
+          {Enum.at(alphabet, index - 1), state}
+        end)
+
+      {List.to_string(chars), state}
+    end
+
+    defp detect(content), do: Entropy.detect(content, %{"kind" => "shell"}, [@low_rule])
+  end
+
+  test "text is redacted by character, so the result is always valid" do
+    redacted = ControlKeel.Scanner.Finding.redact("password: 'это не тот пароль'")
+    assert String.valid?(redacted)
+    assert {:ok, _} = Jason.encode(redacted)
+  end
 end
