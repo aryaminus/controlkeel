@@ -6,7 +6,8 @@ defmodule ControlKeel.Skills.ClaudeHooks do
     File.mkdir_p!(hooks_dir)
 
     hooks = [
-      {"permission-request.sh", permission_request_hook()},
+      {"permission-request.sh",
+       ControlKeel.Skills.Exporter.review_bridge_shell_contents("claude-code")},
       {"post-compact.sh", post_compact_hook()},
       {"pre-compact.sh", pre_compact_hook()},
       {"pre-tool-use-bash.sh", ControlKeel.Skills.Exporter.shell_gate_hook_contents()},
@@ -65,32 +66,6 @@ defmodule ControlKeel.Skills.ClaudeHooks do
       "task-created.sh",
       "task-completed.sh"
     ]
-  end
-
-  # Portable binary resolution shared by every hook that shells out:
-  # CONTROLKEEL_BIN wins, then the repo-local bin/controlkeel shim, then
-  # PATH. Never a bare `controlkeel` (breaks on GUI-launched hosts where
-  # PATH lacks the install dir).
-  defp ck_resolve do
-    """
-    ck_bin() {
-      if [ -n "${CONTROLKEEL_BIN:-}" ] && [ -x "$CONTROLKEEL_BIN" ]; then printf '%s' "$CONTROLKEEL_BIN"; return 0; fi
-      _root="${CK_PROJECT_ROOT:-}"
-      if [ -z "$_root" ] && command -v git >/dev/null 2>&1; then _root=$(git rev-parse --show-toplevel 2>/dev/null || true); fi
-      if [ -n "$_root" ] && [ -x "$_root/bin/controlkeel" ]; then printf '%s' "$_root/bin/controlkeel"; return 0; fi
-      if command -v controlkeel >/dev/null 2>&1; then command -v controlkeel; return 0; fi
-      return 1
-    }
-    """
-  end
-
-  defp permission_request_hook do
-    """
-    #!/usr/bin/env sh
-    #{ck_resolve()}
-    BIN=$(ck_bin) || exit 0
-    "$BIN" review plan submit --stdin --submitted-by claude-code
-    """
   end
 
   defp post_compact_hook do

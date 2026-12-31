@@ -1180,6 +1180,48 @@ defmodule ControlKeel.SkillsTest do
       assert again == hooks
     end
 
+    test "the plan hook submits the plan's text and returns without waiting", %{tmp_dir: tmp_dir} do
+      stub = Path.join(tmp_dir, "controlkeel-stub")
+      calls = Path.join(tmp_dir, "calls")
+      body = Path.join(tmp_dir, "body")
+
+      File.write!(stub, """
+      #!/bin/sh
+      echo "$*" >> "#{calls}"
+      cat > "#{body}"
+      printf '{"status":"ok","data":{"review":{"id":12}}}'
+      """)
+
+      File.chmod!(stub, 0o755)
+      hook = Path.join(tmp_dir, "permission-request.sh")
+      File.write!(hook, Exporter.review_bridge_shell_contents("claude-code"))
+
+      run = fn input ->
+        {out, 0} =
+          System.cmd("sh", ["-c", "printf '%s' \"$CK_TEST_INPUT\" | sh \"$CK_HOOK_PATH\""],
+            env: [
+              {"CK_TEST_INPUT", Jason.encode!(input)},
+              {"CK_HOOK_PATH", hook},
+              {"CONTROLKEEL_BIN", stub}
+            ]
+          )
+
+        out
+      end
+
+      plan = "# Plan\n\n1. Don't \"break\" it"
+
+      reply =
+        Jason.decode!(run.(%{"tool_name" => "ExitPlanMode", "tool_input" => %{"plan" => plan}}))
+
+      assert reply["systemMessage"] =~ "review 12"
+      assert File.read!(body) == plan
+      assert [submit] = calls |> File.read!() |> String.split("\n", trim: true)
+      assert submit =~ "review plan submit --stdin"
+
+      assert run.(%{"tool_name" => "ExitPlanMode", "tool_input" => %{}}) == ""
+    end
+
     test "the Claude stop hook never blocks and warns only when blocked findings rise",
          %{tmp_dir: tmp_dir} do
       hook = Path.join(tmp_dir, "stop.sh")

@@ -1,29 +1,19 @@
 defmodule ControlKeel.AuditExports do
   @moduledoc false
 
-  alias ControlKeel.Runtime
-
-  def render(session, audit_log, graph, proofs, format) when format in ["json", "csv", "pdf"] do
+  def render(session, audit_log, graph, proofs, format) when format in ["json", "csv", "html"] do
     case format do
       "json" ->
         payload = Jason.encode!(audit_payload(session, audit_log, graph, proofs), pretty: true)
         {:ok, payload, artifact_metadata(payload, "inline:json")}
 
       "csv" ->
-        payload = to_csv(audit_log)
+        payload = to_csv(audit_log) <> "\n"
         {:ok, payload, artifact_metadata(payload, "inline:csv")}
 
-      "pdf" ->
-        html = to_html(session, audit_log, graph, proofs)
-
-        case Runtime.pdf_renderer().render(html) do
-          {:ok, binary} ->
-            artifact_path = persist_binary(binary, "pdf")
-            {:ok, binary, artifact_metadata(binary, artifact_path)}
-
-          other ->
-            other
-        end
+      "html" ->
+        payload = to_html(session, audit_log, graph, proofs)
+        {:ok, payload, artifact_metadata(payload, "inline:html")}
     end
   end
 
@@ -186,19 +176,6 @@ defmodule ControlKeel.AuditExports do
       artifact_path_or_ref: artifact_path_or_ref,
       generated_at: DateTime.utc_now() |> DateTime.truncate(:second)
     }
-  end
-
-  defp persist_binary(binary, extension) do
-    dir =
-      Path.join(
-        System.tmp_dir!(),
-        "controlkeel-audit-exports"
-      )
-
-    File.mkdir_p!(dir)
-    path = Path.join(dir, "#{System.unique_integer([:positive])}.#{extension}")
-    File.write!(path, binary)
-    path
   end
 
   defp format_timestamp(%DateTime{} = datetime), do: DateTime.to_iso8601(datetime)

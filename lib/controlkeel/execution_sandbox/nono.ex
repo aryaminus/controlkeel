@@ -3,6 +3,9 @@ defmodule ControlKeel.ExecutionSandbox.Nono do
 
   @behaviour ControlKeel.ExecutionSandbox
 
+  alias ControlKeel.ExecutionSandbox.Local
+
+  @probe_ms 15_000
   @default_profile "auto"
   @default_allow_cwd true
   @default_allow_net false
@@ -10,32 +13,21 @@ defmodule ControlKeel.ExecutionSandbox.Nono do
 
   @impl true
   def run(command, args, opts) do
-    env = Keyword.get(opts, :env, [])
-    cwd = Keyword.get(opts, :cwd)
-    nono_args = build_nono_args(command, args, cwd, opts)
+    nono_args = build_nono_args(command, args, Keyword.get(opts, :cwd), opts)
+    run_opts = Keyword.take(opts, [:env, :cwd, :timeout_ms, :result_path, :heartbeat_path])
 
-    run_opts = [stderr_to_stdout: true, env: env]
-    run_opts = if cwd, do: Keyword.put(run_opts, :cd, cwd), else: run_opts
-
-    try do
-      {output, exit_status} = System.cmd("nono", nono_args, run_opts)
-      {:ok, %{output: output, exit_status: exit_status}}
-    rescue
-      e -> {:error, {:nono_execution_failed, Exception.message(e)}}
+    case Local.run("nono", nono_args, run_opts) do
+      {:ok, run} -> {:ok, run}
+      {:error, reason} -> {:error, {:nono_execution_failed, inspect(reason)}}
     end
   end
 
   @impl true
   def available? do
-    case System.cmd("nono", ["--version"], stderr_to_stdout: true) do
-      {output, 0} when is_binary(output) ->
-        byte_size(String.trim(output)) > 0
-
-      _ ->
-        false
+    case Local.run("nono", ["--version"], timeout_ms: @probe_ms) do
+      {:ok, %{output: output, exit_status: 0}} -> String.trim(output) != ""
+      _ -> false
     end
-  rescue
-    _ -> false
   end
 
   @impl true

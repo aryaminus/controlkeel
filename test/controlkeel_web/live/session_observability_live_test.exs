@@ -165,7 +165,7 @@ defmodule ControlKeelWeb.SessionObservabilityLiveTest do
 
     assert has_element?(view, "#activity-audit-export-json")
     assert has_element?(view, "#activity-audit-export-csv")
-    assert has_element?(view, "#activity-audit-export-pdf")
+    assert has_element?(view, "#activity-audit-export-html")
 
     assert html =~
              "/#{org.slug}/workspaces/#{ws.slug}/sessions/#{session.id}/observability/audit-log/csv"

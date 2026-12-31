@@ -276,7 +276,7 @@ defmodule ControlKeelWeb.SessionActivityLive do
           </div>
           <div class="flex flex-wrap items-center gap-2" aria-label="Audit log exports">
             <.link
-              :for={format <- ~w(json csv pdf)}
+              :for={format <- ~w(json csv html)}
               id={"activity-audit-export-#{format}"}
               href={
                 ~p"/#{@nav_org.slug}/workspaces/#{@nav_workspace.slug}/sessions/#{@session.id}/observability/audit-log/#{format}"

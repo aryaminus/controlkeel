@@ -4,7 +4,7 @@ defmodule ControlKeel.MixProject do
   def project do
     [
       app: :controlkeel,
-      version: "0.4.58",
+      version: "0.4.59",
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -75,7 +75,6 @@ defmodule ControlKeel.MixProject do
        depth: 1},
       {:req, "~> 0.5"},
       {:assent, "~> 0.3"},
-      {:chromic_pdf, "~> 1.17"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},

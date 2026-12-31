@@ -114,7 +114,7 @@ defmodule ControlKeelWeb.SessionActivityLiveTest do
     assert html =~ "Audit exports"
     assert html =~ ~s(id="activity-audit-export-json")
     assert html =~ ~s(id="activity-audit-export-csv")
-    assert html =~ ~s(id="activity-audit-export-pdf")
+    assert html =~ ~s(id="activity-audit-export-html")
 
     assert html =~
              "/#{org.slug}/workspaces/#{ws.slug}/sessions/#{session.id}/observability/audit-log/json"

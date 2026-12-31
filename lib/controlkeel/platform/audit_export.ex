@@ -29,7 +29,7 @@ defmodule ControlKeel.Platform.Export do
       :metadata
     ])
     |> validate_required([:session_id, :format, :status, :metadata])
-    |> validate_inclusion(:format, ["json", "csv", "pdf"])
+    |> validate_inclusion(:format, ["json", "csv", "html"])
     |> validate_inclusion(:status, ["generated", "failed"])
     |> assoc_constraint(:session)
   end

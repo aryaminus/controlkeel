@@ -3,6 +3,11 @@ defmodule ControlKeel.ExecutionSandbox.Docker do
 
   @behaviour ControlKeel.ExecutionSandbox
 
+  alias ControlKeel.ExecutionSandbox.Local
+
+  @probe_ms 15_000
+  @pull_ms 600_000
+
   @default_image "ghcr.io/aryaminus/controlkeel-agent-runner:latest"
 
   @impl true
@@ -18,15 +23,32 @@ defmodule ControlKeel.ExecutionSandbox.Docker do
 
       requested_capabilities = Keyword.get(opts, :requested_capabilities, [])
 
-      docker_args =
+      name = "controlkeel-#{System.os_time(:millisecond)}-#{System.unique_integer([:positive])}"
+
+      ["run" | docker_args] =
         build_docker_args(command, args, env_vars, cwd, image, timeout, requested_capabilities)
 
-      try do
-        {output, exit_status} = System.cmd("docker", docker_args, stderr_to_stdout: true)
-        {:ok, %{output: output, exit_status: exit_status}}
-      rescue
-        e -> {:error, {:docker_execution_failed, Exception.message(e)}}
+      run_opts =
+        opts
+        |> Keyword.take([:result_path, :heartbeat_path])
+        |> Keyword.put(:timeout_ms, Keyword.get(opts, :timeout_ms, max(timeout, 1) * 1_000))
+
+      case Local.run("docker", ["run", "--name", name | docker_args], run_opts) do
+        {:ok, run} ->
+          # Stopping the client does not stop the container it started.
+          if run[:timed_out] || run[:killed_on_result], do: docker(["kill", name], @probe_ms)
+          {:ok, run}
+
+        {:error, reason} ->
+          {:error, {:docker_execution_failed, inspect(reason)}}
       end
+    end
+  end
+
+  defp docker(args, timeout_ms) do
+    case Local.run("docker", args, timeout_ms: timeout_ms) do
+      {:ok, %{output: output, exit_status: status}} -> {output, status}
+      {:error, reason} -> {inspect(reason), 127}
     end
   end
 
@@ -35,12 +57,12 @@ defmodule ControlKeel.ExecutionSandbox.Docker do
   surfacing an opaque `docker run` pull failure. Tries a local inspect, then a pull.
   """
   def ensure_image_available(image) do
-    case System.cmd("docker", ["image", "inspect", image], stderr_to_stdout: true) do
+    case docker(["image", "inspect", image], @probe_ms) do
       {_out, 0} ->
         :ok
 
       _ ->
-        case System.cmd("docker", ["pull", image], stderr_to_stdout: true) do
+        case docker(["pull", image], @pull_ms) do
           {_out, 0} ->
             :ok
 
@@ -53,20 +75,14 @@ defmodule ControlKeel.ExecutionSandbox.Docker do
                 "execution_sandbox_docker.image in config. Detail: #{String.slice(out, 0, 200)}"}}
         end
     end
-  rescue
-    e -> {:error, {:image_unavailable, Exception.message(e)}}
   end
 
   @impl true
   def available? do
-    case System.cmd("docker", ["version", "--format", "{{.Client.Version}}"],
-           stderr_to_stdout: true
-         ) do
-      {output, 0} when is_binary(output) and byte_size(output) > 0 -> true
-      _ -> false
-    end
-  rescue
-    _ -> false
+    match?(
+      {output, 0} when byte_size(output) > 0,
+      docker(["version", "--format", "{{.Client.Version}}"], @probe_ms)
+    )
   end
 
   @impl true
