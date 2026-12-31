@@ -135,9 +135,9 @@ defmodule ControlKeelWeb.Plugs.MarkdownNegotiation do
 
     ## Supported agents
 
-    - `controlkeel attach codex-cli` installs native Codex skills and the CK operator agent.
+    - `controlkeel attach codex-cli` installs Codex skills and the CK operator agent.
     - `controlkeel attach vscode` and `controlkeel attach copilot` prepare repo-native skills plus MCP config.
-    - OpenCode is the recommended quick start; Cursor, Windsurf, Kiro, Amp, Gemini CLI, Continue, and Aider use the same portable bundle path.
+    - OpenCode is the recommended quick start; Cursor, Windsurf, Kiro, Amp, Gemini CLI, and Continue use the same portable bundle path.
     - Learn more on GitHub: https://github.com/aryaminus/controlkeel
 
     ## Host catalog
@@ -340,7 +340,7 @@ defmodule ControlKeelWeb.Plugs.MarkdownNegotiation do
 
     ## How agents use skills
 
-    Attaching a host writes skills to that host's native directory and registers them: a session-start hook surfaces the registry, and the host's skill mechanism makes each trigger available.
+    Attaching a host writes skills to `.claude/skills` for Claude Code and `.agents/skills` for other hosts, and the host's skill mechanism makes each trigger available.
 
     - **Trigger.** The agent decides from the description; no one re-reads the whole catalog per task.
     - **Load.** The loaded body changes session behavior — align before building, validate before editing, bundle proof before shipping.

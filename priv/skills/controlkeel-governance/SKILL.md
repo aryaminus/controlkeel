@@ -92,6 +92,7 @@ For any new feature, fix, or project — before writing plans or code — use th
 
 - Never skip `ck_validate` before repo mutations or shell execution.
 - A blocked ruling means stop and surface the finding.
+- If a blocked shell command is a false positive and you have `ck_allow_command`, call it with the finding number and the exact command. It asks the user. If they decline, don't ask again or reword the command.
 - A warned ruling means continue carefully and mention it to the operator.
 - On high or critical risk, prefer smaller changes and explicit checkpoints.
 - Prefer tightly scoped tasks over broad repo-wide mutation. If the task boundary is vague, narrow it before coding.

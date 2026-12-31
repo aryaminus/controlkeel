@@ -52,7 +52,7 @@ defmodule ControlKeelWeb.LlmsTxtController do
     ## Authentication
 
     API requests require an `Authorization` header with a valid API key.
-    Format: `Authorization: Bearer <token>` or `Authorization: Token <token>`
+    Format: `Authorization: Bearer <token>`
 
     ## Documentation
 

@@ -54,8 +54,10 @@ Current constraints:
 - validates source before execution
 - denies filesystem, secrets, shell, and deploy capabilities
 - blocks network until an enforcing egress runtime exists
-- bounds runtime and output size
+- bounds runtime and output size: `timeout_ms` defaults to 30 seconds, with a maximum of 60
 - supports `dry_run` for planning
+
+Agent runs in Docker are separate. They stop after 10 minutes by default, and the container is killed. The first image pull has its own 10-minute limit.
 
 The important boundary: generated code is always untrusted until CK validation and review approve the capabilities it requests.
 

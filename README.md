@@ -74,11 +74,11 @@ For the complete first-run path, use [docs/getting-started.md](docs/getting-star
 
 ## Benchmark-backed evidence
 
-ControlKeel includes a persisted benchmark engine. Current user-facing evidence is bounded to the named suite, subject, and scoring definition below; [docs/benchmarks.md](docs/benchmarks.md) is the canonical reference for full tables, caveats, JSON exports, and agent-host protocols.
+ControlKeel includes a persisted benchmark engine. The evidence below is bounded to the named suite, subject, and scoring definition; [docs/benchmarks.md](docs/benchmarks.md) is the canonical reference for full tables, caveats, JSON exports, and agent-host protocols.
 
-### Verified with-vs-without-CK baseline (`host_comparison_v1`, 12 risky scenarios)
+### Historical with-vs-without-CK baseline (`host_comparison_v1`, 12 risky scenarios)
 
-Verified with ControlKeel `0.3.45`:
+Measured with ControlKeel `0.3.45` and not rerun since:
 
 - Risky suite `host_comparison_v1`: `null_policy_baseline` caught **0/12**; `controlkeel_validate` caught **12/12**, blocked **9/12**, and hit expected rules **9/12** with median deterministic validation time **52 ms**, **0 provider tokens**.
 - Paired benign suite `benign_baseline_v1`: `controlkeel_validate` produced **0/10 catches**, **0/10 blocks**, FPR **0.000**, median deterministic validation time **42 ms**, **0 provider tokens**.
@@ -87,10 +87,10 @@ Read the numbers precisely: deterministic scanner evidence is not the same as mo
 
 ## What ships today
 
-- **Local governance:** CLI, the full local stdio MCP tool set, project binding, host attach/export bundles, scanner validation, findings, reviews, proof bundles, budgets, and typed memory.
+- **Local governance:** CLI, local stdio MCP tools, project binding, host attach/export bundles, scanner validation, findings, reviews, proof bundles, budgets, and typed memory.
 - **Host and runtime support:** native attach for supported hosts, runtime exports for headless/outer-loop systems, a narrower OAuth-scoped hosted MCP set, minimal A2A, and fallback validation/proxy paths.
 - **Team/project operations:** org membership, invitations, workspace GitHub repo bindings, service accounts, webhooks, workspace tool policy, and policy-set APIs.
-- **Cloud evidence paths:** opt-in cloud telemetry, workspace keys, cloud run packages, runtime callbacks, and dormant-until-configured bidirectional sync for findings, reviews, digests, and memory records.
+- **Cloud evidence paths:** opt-in cloud telemetry, workspace keys, cloud run packages, runtime callbacks, and server endpoints for syncing findings, reviews, digests, and memory records. Laptop `cloud push` and `cloud pull` [don't work yet](docs/self-hosting.md#enroll-developer-laptops).
 - **Observability loop:** timelines, memory quality, costs, trends, problem clusters, eval candidates, benchmark drafts/history, and promotion advisories.
 
 ## Docs map
@@ -105,8 +105,11 @@ Read the numbers precisely: deterministic scanner evidence is not the same as mo
 - [docs/api-reference.md](docs/api-reference.md) and [docs/cli-reference.md](docs/cli-reference.md) — code-aligned surfaces
 - [docs/packages.md](docs/packages.md) — package and distribution catalog
 - [docs/self-hosting.md](docs/self-hosting.md) — self-host deployment guidance
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability
 
 ## Development
+
+Needs Elixir 1.19.5 and Erlang/OTP 27, the versions CI uses.
 
 ```bash
 mix setup
@@ -115,4 +118,4 @@ mix test
 mix precommit
 ```
 
-Phoenix + Ecto on SQLite. Uses `Req` for HTTP. Single-binary builds ship through Burrito and GitHub Releases.
+Phoenix + Ecto, with SQLite locally and Postgres when hosted. Uses `Req` for HTTP. Single-binary builds ship through Burrito and GitHub Releases.

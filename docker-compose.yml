@@ -5,7 +5,8 @@
 #
 # For cloud-mode deployments that use Postgres, set CONTROLKEEL_RUNTIME_MODE=cloud
 # and provide DATABASE_URL via your deployment environment instead of using this
-# local-first compose file as-is.
+# local-first compose file as-is. Only the variables listed under `environment`
+# reach the container.
 services:
   app:
     build: .

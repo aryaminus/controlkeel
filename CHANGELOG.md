@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.5.0 — 2026-12-31
+
+### What's changed
+
+Approve inside your agent:
+
+- Claude Code asks you in its own permission prompt when ControlKeel blocks a shell command (#425)
+- In Codex, the Cursor editor and VS Code, the agent can ask you to allow a blocked command, if your version supports MCP questions
+- The Amp plugin asks before it stops a blocked command
+- Everywhere else, `controlkeel allow <finding-id>` in your own terminal still works
+
+Fixes since 0.4.57:
+
+- Starting Claude Code no longer passes on the packaged app's settings (#426)
+- A moved project keeps its session; ControlKeel prints the `attach` commands to rerun (#424)
+- Spend that never happened is no longer reported, and cloud usage is correct (#424)
+- MCP tool calls run in parallel, and the plan hook no longer makes the agent wait (#423)
+- Docker and nono runs have a deadline (#422)
+- Full-size embeddings can be stored on Postgres (#421)
+- The audit log exports as HTML instead of a broken PDF (#420)
+- `attach` and `detach` no longer delete your files (#406)
+- Processes that time out are stopped, and failed deliveries are reported (#404)
+- npm installs work again (#402)
+- Docs, help text and the SDK's list methods match what the server does
+
+After upgrading:
+
+- Rerun `controlkeel attach <host>` in each project, then restart the agent
+
 ## v0.4.63 — 2026-12-31
 
 ### What's changed

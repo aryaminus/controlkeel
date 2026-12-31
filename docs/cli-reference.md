@@ -28,8 +28,13 @@ Run `controlkeel help <topic>` for any of these:
 - `worktrees` — git worktree integration
 - `checkpoints` — checkpoint and rollback
 - `git` — git governance
-- `monitoring` — observability and monitoring
 - `mcp` — MCP server configuration
+- `observability` — timelines, costs and trends
+- `cloud` — cloud, organizations and self-hosting
+- `benchmarks` — benchmark suites and evals
+- `deploy` — deployment and runtime bundles
+- `learning` — outcomes and routing scores
+- `security` — sandbox and precommit checks
 
 ## Common commands
 
@@ -39,13 +44,18 @@ controlkeel attach <host>         # attach an agent host
 controlkeel attach doctor         # verify attach health
 controlkeel status                # session and workspace status
 controlkeel findings              # list active findings
+controlkeel allow <finding-id>    # let one blocked command run for 15 minutes; use your own terminal
+controlkeel audit-log <session-id> --format html  # export one session: json, csv or html
 controlkeel agents doctor         # verify agent health
 controlkeel provider doctor       # verify provider config
-controlkeel cloud push            # push local state to cloud
-controlkeel cloud pull            # pull cloud state to local
+controlkeel cloud doctor          # check mode and cloud settings
 controlkeel selfhost pack         # build self-host bundle
 controlkeel benchmark run --suite host_comparison_v1  # run benchmark
 ```
+
+The audit log is also at `GET /api/v1/sessions/:id/audit-log`. If you need a PDF, print the HTML from a
+browser. `controlkeel audit export --workspace <slug>` (or `--org <slug>`, with `--sign` for a signature)
+is a separate export and writes JSON.
 
 ## Drift rule
 

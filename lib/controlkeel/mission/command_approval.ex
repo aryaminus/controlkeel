@@ -4,8 +4,8 @@ defmodule ControlKeel.Mission.CommandApproval do
 
   Approving a finding is not permission: agents can approve findings, and can
   write their metadata. Rows here are created only by `CkValidate` when it
-  blocks a command, and approved only by `controlkeel allow`, which needs a
-  person at a terminal.
+  blocks a command. They are approved by `controlkeel allow`, which needs a person
+  at a terminal, or by `ck_allow_command`, which has the agent's app ask the person.
   """
 
   use Ecto.Schema

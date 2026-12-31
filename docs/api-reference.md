@@ -19,16 +19,20 @@ Public entry points:
 - `GET /invitations/:token`, `GET /auth/invitation/:token` — invitation acceptance
 - `GET /device` — CLI OAuth device authorization (RFC 8628)
 
-Authenticated web routes:
+Authenticated pages:
 
-- `GET /organizations`, `GET /organizations/:slug`, `GET /organizations/:slug/settings`
-- `GET /organizations/:slug/workspaces/:id`, `GET /organizations/:slug/workspaces/:id/settings`
 - `GET /new/org`, `GET /new/session`
+- `GET /:org_slug`, `GET /:org_slug/settings`, `GET /:org_slug/workspaces`, `GET /:org_slug/sessions`
+- `GET /:org_slug/workspaces/:ws_slug`, and below it: `GET /:org_slug/workspaces/:ws_slug/settings`, `GET /:org_slug/workspaces/:ws_slug/repos`, `GET /:org_slug/workspaces/:ws_slug/service-accounts`, `GET /:org_slug/workspaces/:ws_slug/webhooks`, `GET /:org_slug/workspaces/:ws_slug/tool-policy`, `GET /:org_slug/workspaces/:ws_slug/benchmarks`, `GET /:org_slug/workspaces/:ws_slug/observability`
+- `GET /:org_slug/workspaces/:ws_slug/sessions/:id`, and below it: `GET /:org_slug/workspaces/:ws_slug/sessions/:id/tasks`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/findings`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/reviews`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/proofs`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/ship`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/release`, `GET /:org_slug/workspaces/:ws_slug/sessions/:id/observability`
+- `GET /me/export.json`, `POST /me/erase` — DSAR self-service export and erasure
+
+Legacy redirects to the pages above:
+
+- `GET /organizations`, `GET /organizations/:slug`, `GET /organizations/:slug/settings`, `GET /organizations/:slug/workspaces/:id`, `GET /organizations/:slug/workspaces/:id/settings`
 - `GET /sessions`, `GET /sessions/start`, `GET /sessions/:id`, `GET /sessions/:id/reviews`, `GET /sessions/:id/reviews/:rid`, `GET /sessions/:id/deploy-review`
 - `GET /findings`, `GET /proofs`, `GET /proofs/:id`
-- `GET /observability`, `GET /observability/loop`, `GET /observability/benchmark`, `GET /observability/compare`, `GET /observability/costs`, `GET /observability/evals`, `GET /observability/imports`, `GET /observability/memory-quality`, `GET /observability/recommendations`, `GET /observability/trends`, `GET /observability/problems`, `GET /observability/promotions`, `GET /observability/benchmarks/drafts`, `GET /observability/benchmarks/scenarios`, `GET /observability/benchmarks/history`, `GET /observability/regressions`
-- `GET /observability/sessions/:id`, `GET /observability/sessions/:id/timeline`, `GET /observability/sessions/:id/memory`, `GET /observability/sessions/:id/export.json`, `GET /observability/sessions/:id/audit-log/:format`
-- `GET /me/export.json`, `POST /me/erase` — DSAR self-service export and erasure
+- `GET /observability` and the pages under it, such as `GET /observability/costs` and `GET /observability/sessions/:id`
 
 ## JSON API (`/api/v1`)
 
@@ -38,17 +42,38 @@ Provider and skill management, repository reviews, project bootstrap, and
 task/session runner endpoints operate on server files and are available only in
 local mode.
 
-- Sessions and tasks: `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/run`, `POST /api/v1/sessions/:session_id/tasks`
+Service-account scopes:
+
+- `sessions:read`, `sessions:write`
+- `tasks:read`, `tasks:claim`, `tasks:execute`, `tasks:report`
+- `findings:write`
+- `reviews:read`, `reviews:write`
+- `proofs:read`
+- `memory:read`, `memory:write`
+- `budget:read`
+- `audit:read`; `audit:export` for the HTML audit log
+- `service_accounts:read`, `service_accounts:write`
+- `policy_sets:read`, `policy_sets:write`
+- `webhooks:read`, `webhooks:write`
+- `workspace:read`, `workspace:write`
+
+Most of these names are plural. Hosted MCP uses its own, such as `finding:write`; see [support-matrix.md](support-matrix.md#hosted-mcp).
+
+Endpoints:
+
+- Sessions and tasks: `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/run`, `POST /api/v1/sessions/:session_id/tasks`, `PATCH /api/v1/tasks/:id`, `POST /api/v1/tasks/:id/run`, `POST /api/v1/tasks/:id/complete`, `POST /api/v1/tasks/:id/pause`, `POST /api/v1/tasks/:id/resume`, `POST /api/v1/tasks/:id/claim`, `POST /api/v1/tasks/:id/heartbeat`, `POST /api/v1/tasks/:id/checks`, `POST /api/v1/tasks/:id/report`
 - Reviews: `POST /api/v1/reviews`, `GET /api/v1/reviews/:id`, `POST /api/v1/reviews/:id/respond`, `POST /api/v1/review/diff`, `POST /api/v1/review/pr`
 - Governance: `POST /api/v1/validate`, `GET /api/v1/findings`, `POST /api/v1/findings`, `POST /api/v1/findings/:id/action`, `POST /api/v1/release/readiness`, `POST /api/v1/governance/install/github`
 - Proof and memory: `GET /api/v1/proofs`, `GET /api/v1/proofs/:id`, `GET /api/v1/proof/:task_id`, `GET /api/v1/memory/search`, `POST /api/v1/memory`, `DELETE /api/v1/memory/:id`
-- Benchmarks: `GET /api/v1/benchmarks`, `POST /api/v1/benchmarks/runs`, `GET /api/v1/benchmarks/runs/:id`, `POST /api/v1/benchmarks/runs/:id/import`, `GET /api/v1/benchmarks/runs/:id/export`
+- Benchmarks: `GET /api/v1/benchmarks`, `POST /api/v1/benchmarks/runs`, `GET /api/v1/benchmarks/runs/:id`, `POST /api/v1/benchmarks/runs/:id/import`, `GET /api/v1/benchmarks/runs/:id/export`, `GET /api/v1/benchmarks/runs/:id/compare`
 - Budget and routing: `GET /api/v1/budget`, `POST /api/v1/route-agent`, `GET /api/v1/agents`
-- Context and improvement: `GET /api/v1/context`, `POST /api/v1/context`, `GET /api/v1/improvement`, `GET /api/v1/sessions/:id/audit-log`, `GET /api/v1/sessions/:id/graph`, `POST /api/v1/sessions/:id/execute`
-- Workspace operations: `GET /api/v1/workspaces/:id/service-accounts`, `POST /api/v1/workspaces/:id/service-accounts`, `GET /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets`, `GET /api/v1/workspaces/:id/webhooks`, `POST /api/v1/workspaces/:id/webhooks`, `GET /api/v1/workspaces/:id/tool-policy`
+- Context and improvement: `GET /api/v1/domains`, `POST /api/v1/bootstrap`, `GET /api/v1/context`, `POST /api/v1/context`, `GET /api/v1/improvement`, `GET /api/v1/sessions/:id/audit-log`, `GET /api/v1/sessions/:id/graph`, `POST /api/v1/sessions/:id/execute`
+- Workspace operations: `GET /api/v1/workspaces/:id/service-accounts`, `POST /api/v1/workspaces/:id/service-accounts`, `GET /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets/:policy_set_id/apply`, `GET /api/v1/workspaces/:id/webhooks`, `POST /api/v1/workspaces/:id/webhooks`, `GET /api/v1/workspaces/:id/tool-policy`, `PUT /api/v1/workspaces/:id/tool-policy`
 - NHI lifecycle: `POST /api/v1/service-accounts/:id/rotate`, `DELETE /api/v1/service-accounts/:id`, `GET /api/v1/service-accounts/:id/events`, `POST /api/v1/webhooks/:id/replay`
 - Providers: `GET /api/v1/providers`, `GET /api/v1/providers/status`, `POST /api/v1/providers/default`
-- Skills: `GET /api/v1/skills`, `GET /api/v1/skills/targets`, `POST /api/v1/skills/export`, `POST /api/v1/skills/install`, `GET /api/v1/skills/:name`
+- Skills: `GET /api/v1/skills`, `GET /api/v1/skills/targets`, `POST /api/v1/skills/export`, `POST /api/v1/skills/install`, `GET /api/v1/skills/token-audit`, `POST /api/v1/skills/token-audit`, `POST /api/v1/skills/prune-duplicates`, `GET /api/v1/skills/download-bundle`, `GET /api/v1/skills/:name`
+
+The audit log takes `format=json`, `csv` or `html`. If you need a PDF, print the HTML from a browser.
 
 ## Protocol surfaces
 

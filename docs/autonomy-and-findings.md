@@ -44,16 +44,31 @@ ControlKeel hooks are the enforcement layer between the agent host and the shell
 
 | Hook | Hosts | What it does |
 | --- | --- | --- |
-| **Shell gate** | Claude Code, Codex, Cursor, Copilot, Antigravity, Devin terminal | Plain read-only commands (`ls`, `cat`, `git status`, …) skip validation. Other commands run `ck_validate --kind shell`: a block **denies** the command, a warning goes to the agent as context, and an unreachable ControlKeel is mentioned once per session. |
+| **Shell gate** | Claude Code, Codex, Cursor, Copilot, Antigravity, Devin terminal | Plain read-only commands (`ls`, `cat`, `git status`, …) skip validation. Other commands run `ck_validate --kind shell`: a block **denies** the command (see [Allowing a blocked command](#allowing-a-blocked-command)), a warning goes to the agent as context, and an unreachable ControlKeel is mentioned once per session. |
 | **Sensitive write check** | Claude Code, Cursor | Writes to `.env`, keys, certificates and credential files are validated; a block **denies** the write, otherwise the agent gets a note. It never asks the person for permission. |
 | **Prompt secret check** | Claude Code, Codex, Devin terminal | Blocks prompts that contain AWS keys, API keys, or private keys. No CLI call. |
 | **Stop** | Claude Code, Codex, Cursor, Antigravity, Devin terminal | Reads the project's blocked-finding count. It never blocks the turn and speaks only when the count rises in that session; on Cursor that is a single follow-up. |
 | **Pre/PostCompact** | Claude Code | Preserves the active gate and reloads governance after compaction. |
-| **Plan review** | Claude Code (ExitPlanMode), Windsurf (ExitPlanMode) | Routes an exited plan to ControlKeel review. Other hosts submit plans with the `ck_review_submit` tool. |
+| **Plan review** | Claude Code (ExitPlanMode), Windsurf (ExitPlanMode) | Sends the plan to ControlKeel and returns at once. It shows you the review number and approval command; it doesn't hold the agent. To hold it, tell the agent to check that review first. Other hosts submit plans with the `ck_review_submit` tool. |
 
 ControlKeel does not register hooks that repeat static reminders (session start/end, tool batches, subagents, tasks, config changes), gate every MCP call, record findings for routine writes or tool failures, or send every tool call through plan review. Hook state (the last reported count, one-time notices) lives in a private `$XDG_STATE_HOME/controlkeel/hooks` directory.
 
 Attaching again replaces only ControlKeel's own hook entries and merges `hooks.json`, `mcp.json`, `config.toml`, `.roomodes` and similar shared files instead of overwriting them, so user hooks, MCP servers and settings survive. Retired ControlKeel hook files from earlier releases are removed.
+
+### Allowing a blocked command
+
+If a blocked shell command is a false positive, you can let it run. How depends on your agent:
+
+| Where you work | What happens |
+| --- | --- |
+| Claude Code, in the default, accept-edits and auto modes | Claude Code shows its own permission prompt. The command runs once and the finding stays open. |
+| Codex, the Cursor editor, VS Code, or Claude Code in other modes, if your version supports MCP questions | The agent calls `ck_allow_command` and the app asks you. That exact command can run in this project for 15 minutes. |
+| Amp, with the ControlKeel plugin | A dialog offers to run the command once. The finding stays open. |
+| Everything else | Run `controlkeel allow <finding-id>` in your own terminal. That exact command can run in this project for 15 minutes. |
+
+The block message has the finding number. `controlkeel allow` works with every agent, but not from inside the agent's own session.
+
+Destructive commands, budget blocks and your organization's own rules can't be allowed this way. If you need such a command, run it yourself.
 
 ## Typed Memory Lifecycle
 Memory records are written automatically on every significant lifecycle event and retrieved automatically when context is loaded:
@@ -80,7 +95,7 @@ Memory records are written automatically on every significant lifecycle event an
 ### Store semantics
 - **Source-id idempotence:** re-submitting the same `(workspace_id, source_type, source_id)` updates the record instead of duplicating.
 - **Visibility scoping:** workspace (default), org (`shared_org_id` required), admin.
-- **Retention:** stale transient types (task/checkpoint/budget) archived after 90 days by default; durable evidence types (proof/finding/decision/review/goal/regression) preserved.
+- **Retention:** automatic archiving is off. Set `CK_MEMORY_RETENTION_SCHEDULER=1` to archive task, checkpoint and budget records after 90 days; durable evidence types (proof/finding/decision/review/goal/regression) preserved.
 
 ## API and Workspace Boundaries
 All `/api/v1` endpoints enforce workspace authorization for service-account/cloud mode:

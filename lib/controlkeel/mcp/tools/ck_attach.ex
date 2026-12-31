@@ -7,8 +7,8 @@ defmodule ControlKeel.MCP.Tools.CkAttach do
   running `controlkeel attach <host>`. Those users get the tool surface but
   miss the host-specific artifacts:
 
-    - SessionStart / PreToolUse / PostToolUse / UserPromptSubmit hooks
-    - Skills (`.claude/skills`, `.codex/skills`, `.agents/skills`)
+    - PreToolUse / UserPromptSubmit / Stop hooks, depending on the host
+    - Skills (`.claude/skills` for Claude Code, `.agents/skills` for other hosts)
     - Slash commands (e.g. `/controlkeel-completion-review`)
     - `AGENTS.md` / `CLAUDE.md` governance preamble
     - Subagent profiles (where applicable)

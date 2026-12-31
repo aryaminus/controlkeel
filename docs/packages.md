@@ -94,7 +94,7 @@ controlkeel runtime export <runtime>
 | --- | --- |
 | Install ControlKeel | `npm i -g @aryaminus/controlkeel` |
 | Attach to my host | `controlkeel attach <host>` |
-| List attach targets | `controlkeel attach --list` |
+| List attach targets | `controlkeel agents list` |
 | Export runtime bundle | `controlkeel runtime export <runtime>` |
 | Check attachment health | `controlkeel attach doctor` |
 | Update ControlKeel | `controlkeel update` |

@@ -102,7 +102,7 @@ defmodule ControlKeel.CLI.Help do
       id: "codex",
       title: "Codex CLI integration",
       summary:
-        "Codex is a review-only host in CK. CK writes `.codex/config.toml`, `.codex/hooks.json`, native `.codex/skills`, multiple Codex custom agents, review commands, and `.agents/skills` compatibility copies for the governed repo or user scope.",
+        "Codex is a review-only host in CK. CK writes `.codex/config.toml`, `.codex/hooks.json`, Codex custom agents, review commands, and skills in `.agents/skills` for the governed repo or user scope.",
       keywords: ["codex", "openai", ".codex", "review-only", "operator"],
       phrases: ["codex cli", "attach codex", "codex config"],
       commands: [
@@ -112,8 +112,8 @@ defmodule ControlKeel.CLI.Help do
         "controlkeel plugin install codex --scope project"
       ],
       next_steps: [
-        "Project scope writes `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/skills`, `.codex/agents`, `.codex/commands`, and `.agents/skills` into the repo.",
-        "User scope writes `~/.codex/config.toml`, `~/.codex/hooks.json`, `~/.codex/hooks`, `~/.codex/skills`, `~/.codex/agents`, `~/.codex/commands`, and `~/.agents/skills`.",
+        "Project scope writes `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, `.codex/commands`, and `.agents/skills` into the repo.",
+        "User scope writes `~/.codex/config.toml`, `~/.codex/hooks.json`, `~/.codex/hooks`, `~/.codex/agents`, `~/.codex/commands`, and `~/.agents/skills`.",
         "Codex custom agents now include `controlkeel-operator`, `controlkeel-reviewer`, and `controlkeel-docs-researcher` for separate execution, review, and documentation workflows.",
         "Codex only loads repo `.codex/` layers when the project is trusted, so trust the repo if hooks or config appear to be ignored.",
         "Restart Codex after `controlkeel attach codex-cli` or `controlkeel plugin install codex` so new hooks, custom agents, and marketplace changes are reloaded."
@@ -167,7 +167,7 @@ defmodule ControlKeel.CLI.Help do
       next_steps: [
         "Start with `controlkeel findings` to see what is open or blocked.",
         "Use `findings translate` if you want the output rewritten into plain English.",
-        "`approve` records a decision. To let a blocked shell command run, a person types `controlkeel allow <finding-id>` in their own terminal; it covers that exact command for 15 minutes.",
+        "`approve` records a decision. To let a blocked shell command run, answer the question in your agent if it asks. Otherwise type `controlkeel allow <finding-id>` in your own terminal; it covers that exact command for 15 minutes.",
         "Approval only clears the governance gate when the workflow allows it; some findings still require real remediation."
       ],
       related: ["review", "run", "policy"]
@@ -343,7 +343,8 @@ defmodule ControlKeel.CLI.Help do
       next_steps: [
         "Prefer git worktrees for parallel agent tasks so each slice has an isolated working directory.",
         "Use `ck_worktree_list` to discover worktrees and `ck_worktree_switch` to update session metadata to the intended worktree.",
-        "If your host does not expose MCP tool calling directly, attach CK and use the host's MCP tool UI to invoke these tools."
+        "If your host does not expose MCP tool calling directly, attach CK and use the host's MCP tool UI to invoke these tools.",
+        "If these tools are not listed, set `CK_TOOL_GROUPS=core,governance,git,checkpoints,worktrees` for the MCP server and restart your agent."
       ],
       related: ["mcp", "attach", "review"]
     },
@@ -362,7 +363,8 @@ defmodule ControlKeel.CLI.Help do
       next_steps: [
         "Use `ck_checkpoint_create` before risky changes or before handing work off to another runtime.",
         "Use `ck_checkpoint_list` to find the most recent checkpoint for a session.",
-        "Use `ck_checkpoint_restore` to annotate the session as restored-from-checkpoint (this is metadata-only unless you also apply repo changes separately)."
+        "Use `ck_checkpoint_restore` to annotate the session as restored-from-checkpoint (this is metadata-only unless you also apply repo changes separately).",
+        "If these tools are not listed, set `CK_TOOL_GROUPS=core,governance,git,checkpoints,worktrees` for the MCP server and restart your agent."
       ],
       related: ["mcp", "review", "findings"]
     },
@@ -382,7 +384,8 @@ defmodule ControlKeel.CLI.Help do
       next_steps: [
         "Use `ck_git_diff` to get a diff + CK validation result as one governed artifact.",
         "Use `ck_git_commit` to validate commit intent before running `git commit`.",
-        "If you want full PR workflows, keep using `controlkeel review diff` / `review pr` and your normal git tooling for push and PR creation."
+        "If you want full PR workflows, keep using `controlkeel review diff` / `review pr` and your normal git tooling for push and PR creation.",
+        "If these tools are not listed, set `CK_TOOL_GROUPS=core,governance,git,checkpoints,worktrees` for the MCP server and restart your agent."
       ],
       related: ["review", "findings", "mcp"]
     },
@@ -496,7 +499,8 @@ defmodule ControlKeel.CLI.Help do
       phrases: ["run benchmark", "eval list", "benchmark compare", "eval run"],
       commands: [
         "controlkeel benchmark list",
-        "controlkeel benchmark run --suite governance-regression",
+        "controlkeel benchmark run --suite host_comparison_v1",
+        "controlkeel eval run --suite governance-regression",
         "controlkeel eval list",
         "controlkeel benchmark compare <run-id>"
       ],
