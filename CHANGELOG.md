@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.60 — 2026-12-31
+
+### What's changed
+
+- fix(mcp): run tool calls in parallel and stop the plan hook waiting (#423)
+- fix(sandbox): give Docker and nono runs a deadline (#422)
+
 ## v0.4.59 — 2026-12-31
 
 ### What's changed
