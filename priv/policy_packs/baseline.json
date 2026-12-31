@@ -211,6 +211,7 @@
     "plain_message": "Discarding a return value with _ in Go can silently hide errors. Check that the discarded value is not an error.",
     "matcher": {
       "type": "regex",
+      "path_pattern": "\\.go$",
       "patterns": [
         "_\\s*=\\s*\\w+\\(",
         "[^,]+,\\s*_\\s*:?=\\s*\\w+\\("
@@ -225,9 +226,10 @@
     "plain_message": "Unpinned dependencies (>=, >, or no version) can cause unexpected breaking changes. Use exact version pinning (==) or compatible version ranges (~=) for stability.",
     "matcher": {
       "type": "regex",
+      "path_pattern": "(?i)(?:^|/)(?:[\\w.-]*(?:requirements|constraints)[\\w.-]*|requirements/[\\w.-]+)\\.(?:txt|in)$",
       "patterns": [
-        "(?i)^[a-z][a-z0-9_-]+(\\[[^\\]]*\\])?\\s*(>=|>)",
-        "(?i)^[a-z][a-z0-9_-]+(\\[[^\\]]*\\])?\\s*$"
+        "(?im)^[a-z][a-z0-9_.-]*(\\[[^\\]]*\\])?[ \\t]*(>=|>)",
+        "(?im)^[a-z][a-z0-9_.-]*(\\[[^\\]]*\\])?[ \\t]*(?:#.*)?\\r?$"
       ]
     }
   },
