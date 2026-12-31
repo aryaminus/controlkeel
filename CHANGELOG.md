@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.62 — 2026-12-31
+
+### What's changed
+
+- feat(hooks): approve a blocked command inside Claude Code (#425)
+
 ## v0.4.61 — 2026-12-31
 
 ### What's changed
