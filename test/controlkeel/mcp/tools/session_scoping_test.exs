@@ -124,6 +124,8 @@ defmodule ControlKeel.Skills.ClaudeHooksPortabilityTest do
           String.match?(trimmed, ~r/(^|[`$"'(;|&]|\s)controlkeel(\s|$)/),
           not String.contains?(trimmed, "command -v controlkeel"),
           not String.contains?(line, "ck_bin"),
+          # A message that tells a person what to run is not an invocation.
+          not String.contains?(line, ~s("systemMessage")),
           do: {Path.basename(path), trimmed}
 
     assert violations == [],

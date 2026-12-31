@@ -8,6 +8,8 @@ defmodule ControlKeel.MCP.Server do
   alias ControlKeel.MCP.Protocol
   alias ControlKeel.Mcp.StdioAuthorization
 
+  @max_running 8
+
   @doc false
   def stdio_registered_name, do: :controlkeel_mcp_stdio
 
@@ -23,7 +25,13 @@ defmodule ControlKeel.MCP.Server do
 
   @impl true
   def init(opts) do
+    {:ok, tasks} = Task.Supervisor.start_link()
+
     state = %{
+      tasks: tasks,
+      running: %{},
+      queue: :queue.new(),
+      eof: false,
       input: Keyword.get(opts, :input, :stdio),
       output: Keyword.get(opts, :output, :stdio),
       read_task: nil
@@ -58,43 +66,101 @@ defmodule ControlKeel.MCP.Server do
     end
   end
 
+  # Tool calls can take minutes, so each runs in its own task and the rest of the
+  # protocol keeps answering. Only this process writes, so replies never mix.
   @impl true
   def handle_info({:mcp_payload, payload}, state) do
-    try do
-      payload
-      |> Protocol.handle_json(stdio_opts())
-      |> maybe_write_frame(state.output)
-
+    if tool_call?(payload) do
+      {:noreply, start_queued(%{state | queue: :queue.in(payload, state.queue)})}
+    else
+      payload |> answer() |> maybe_write_frame(state.output)
       {:noreply, state}
-    rescue
-      e ->
-        require Logger
-        Logger.error("MCP payload handling failed: #{Exception.message(e)}")
-        {:noreply, state}
-    catch
-      :exit, e ->
-        require Logger
-        Logger.error("MCP payload handling exited: #{inspect(e)}")
-        {:noreply, state}
-
-      :throw, e ->
-        require Logger
-        Logger.error("MCP payload handling threw: #{inspect(e)}")
-        {:noreply, state}
     end
   end
 
-  def handle_info(:mcp_eof, state) do
-    {:stop, :normal, state}
-  end
+  # The input can close while tools are still working; their replies are owed.
+  def handle_info(:mcp_eof, state), do: stop_when_done(%{state | eof: true})
 
-  def handle_info({ref, _result}, state) when is_reference(ref) do
+  def handle_info({ref, response}, %{running: running} = state) when is_map_key(running, ref) do
     Process.demonitor(ref, [:flush])
-    {:noreply, %{state | read_task: nil}}
+    maybe_write_frame(response, state.output)
+    finish_task(ref, state)
   end
 
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{read_task: {_, ref}} = state) do
     {:noreply, %{state | read_task: nil}}
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{running: running} = state)
+      when is_map_key(running, ref) do
+    Logger.error("MCP tool call stopped: #{inspect(reason)}")
+    maybe_write_frame(internal_error(running[ref]), state.output)
+    finish_task(ref, state)
+  end
+
+  def handle_info(_message, state), do: {:noreply, state}
+
+  defp finish_task(ref, state) do
+    stop_when_done(start_queued(%{state | running: Map.delete(state.running, ref)}))
+  end
+
+  defp stop_when_done(%{eof: true, running: running} = state) when running == %{},
+    do: {:stop, :normal, state}
+
+  defp stop_when_done(state), do: {:noreply, state}
+
+  defp start_queued(state) do
+    with true <- map_size(state.running) < @max_running,
+         {{:value, payload}, queue} <- :queue.out(state.queue) do
+      task = Task.Supervisor.async_nolink(state.tasks, fn -> answer(payload) end)
+      start_queued(%{state | queue: queue, running: Map.put(state.running, task.ref, payload)})
+    else
+      _ -> state
+    end
+  end
+
+  defp answer(payload) do
+    Protocol.handle_json(payload, stdio_opts())
+  rescue
+    e ->
+      Logger.error("MCP payload handling failed: #{Exception.message(e)}")
+      internal_error(payload)
+  catch
+    kind, reason ->
+      Logger.error("MCP payload handling failed: #{inspect({kind, reason})}")
+      internal_error(payload)
+  end
+
+  defp tool_call?(payload) do
+    case Jason.decode(payload) do
+      {:ok, requests} ->
+        requests |> List.wrap() |> Enum.any?(&match?(%{"method" => "tools/call"}, &1))
+
+      _ ->
+        false
+    end
+  end
+
+  # Without a reply the host would wait for its own timeout.
+  defp internal_error(payload) do
+    case Jason.decode(payload) do
+      {:ok, requests} when is_list(requests) ->
+        for %{"id" => id} <- requests, do: error_reply(id)
+
+      {:ok, %{"id" => id}} ->
+        error_reply(id)
+
+      _ ->
+        :no_response
+    end
+  end
+
+  defp error_reply(id) do
+    %{
+      "jsonrpc" => "2.0",
+      "id" => id,
+      "error" => %{"code" => -32603, "message" => "Internal error"}
+    }
   end
 
   defp maybe_write_frame(:no_response, _output), do: :ok

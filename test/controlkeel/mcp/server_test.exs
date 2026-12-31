@@ -49,6 +49,72 @@ defmodule ControlKeel.MCP.ServerTest do
            )
   end
 
+  test "a slow tool does not hold up other requests, and still replies after the input closes" do
+    parent = self()
+    handler = "slow-tool-#{System.unique_integer([:positive])}"
+
+    call = fn id, method, params ->
+      Jason.encode!(%{"jsonrpc" => "2.0", "id" => id, "method" => method, "params" => params})
+    end
+
+    {:ok, output} = StringIO.open("")
+    pid = start_server(output)
+    ref = Process.monitor(pid)
+
+    # Holds the first tool call at its first database query until released.
+    :telemetry.attach(
+      handler,
+      [:control_keel, :repo, :local, :query],
+      fn _event, _measurements, _metadata, _config ->
+        if self() != pid and self() != parent do
+          :telemetry.detach(handler)
+          send(parent, {:held, self()})
+
+          receive do
+            :release -> :ok
+          end
+        end
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    session = session_fixture()
+
+    slow = %{"name" => "ck_context", "arguments" => %{"session_id" => session.id}}
+    send(pid, {:mcp_payload, call.(1, "tools/call", slow)})
+    assert_receive {:held, tool}, 5_000
+
+    send(pid, {:mcp_payload, call.(2, "ping", %{})})
+    send(pid, :mcp_eof)
+    :sys.get_state(pid)
+
+    assert reply_ids(output) == [2]
+
+    send(tool, :release)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 10_000
+    assert reply_ids(output) == [2, 1]
+  end
+
+  @tag :capture_log
+  test "a tool call that dies is answered with an error" do
+    {:ok, output} = StringIO.open("")
+    pid = start_server(output)
+
+    :sys.replace_state(pid, fn state ->
+      task = Task.Supervisor.async_nolink(state.tasks, fn -> receive(do: (:never -> :ok)) end)
+      Process.exit(task.pid, :kill)
+      %{state | running: %{task.ref => ~s({"id":5,"method":"tools/call"})}}
+    end)
+
+    ref = Process.monitor(pid)
+    send(pid, :mcp_eof)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 2_000
+
+    {_input, rendered} = StringIO.contents(output)
+    assert %{"id" => 5, "error" => %{"code" => -32603}} = decode_stdio_jsonl(rendered)
+  end
+
   @tag :capture_log
   test "MCP launcher emits only one JSONL response on real stdout" do
     tmp_db =
@@ -93,6 +159,18 @@ defmodule ControlKeel.MCP.ServerTest do
                "serverInfo" => %{"name" => "controlkeel"}
              }
            } = Jason.decode!(line)
+  end
+
+  # Temporary, because these tests watch the server stop.
+  defp start_server(output) do
+    {Server, start_reader: false, output: output}
+    |> Supervisor.child_spec(restart: :temporary)
+    |> start_supervised!()
+  end
+
+  defp reply_ids(output) do
+    {_input, rendered} = StringIO.contents(output)
+    for line <- String.split(rendered, "\n", trim: true), do: Jason.decode!(line)["id"]
   end
 
   defp decode_stdio_jsonl(output) do
