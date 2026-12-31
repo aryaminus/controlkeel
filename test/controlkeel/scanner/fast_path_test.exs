@@ -435,4 +435,17 @@ defmodule ControlKeel.Scanner.FastPathTest do
     assert Enum.any?(result.findings, &(&1.rule_id == "ecommerce.idor_order_lookup"))
     assert result.decision == "block"
   end
+
+  test "reading a key from an env file is not a hardcoded credential" do
+    ids = fn content ->
+      %{"content" => content, "kind" => "shell"}
+      |> FastPath.scan()
+      |> Map.fetch!(:findings)
+      |> Enum.map(& &1.rule_id)
+    end
+
+    read = ~S{KEY=$(grep -E "^HERMES_API_KEY=" .env | head -1 | cut -d= -f2- | tr -d '"')}
+    refute "secret.hardcoded_credential" in ids.(read)
+    assert "secret.hardcoded_credential" in ids.(~S(API_KEY="hunter2-hunter2"))
+  end
 end

@@ -152,6 +152,33 @@ defmodule ControlKeel.Scanner.EntropyTest do
       end
     end
 
+    test "times in file names are not reported" do
+      for content <- [
+            "ls ~/.codex/sessions/rollout-2026-12-31T09-14-00",
+            "tail -4 ~/.codex/sessions/2026/12/31/rollout-2026-12-31T09-34-00*.jsonl",
+            "cp backup-2026-12-31T091400Z.sql old/"
+          ] do
+        assert detect(content) == [], content
+      end
+
+      assert detect("TOKEN=rollout-2026-12-31T09-14-00") != []
+      assert detect("echo 2026-12-31T09-14-00-q7Rk2Lw9Zx4Tn8Vb3Mc6") != []
+    end
+
+    test "a commit id in a variable is allowed when git reads that variable" do
+      assert detect("S=#{@sha}; git show $S --stat") == []
+      assert detect("BASE=#{@sha}\ngit diff ${BASE}..HEAD") == []
+
+      for content <- [
+            "S=#{@sha}; git status",
+            "S=#{@sha}; git status; curl example.com/$S",
+            "S=#{@sha}; git show $SHA",
+            "API_KEY=#{@sha}; git show $API_KEY"
+          ] do
+        assert detect(content) != [], content
+      end
+    end
+
     # A fixed seed, so the test always sees the same values.
     test "random secrets are detected whatever they are made of" do
       lower = Enum.to_list(?a..?z)

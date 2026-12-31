@@ -21,7 +21,7 @@
     "matcher": {
       "type": "regex",
       "patterns": [
-        "(?i)(api[_-]?key|secret[_-]?key|secret|token|password|master[_-]?password|database[_-]?url)\\s*[:=]\\s*[\"'][^\"'\\n]{6,}[\"']",
+        "(?i)(api[_-]?key|secret[_-]?key|secret|token|password|master[_-]?password|database[_-]?url)\\s*[:=]\\s*[\"'](?!\\s)[^\"'\\n]{6,}[\"']",
         "(?i)@(api_key|secret_key|master_password|admin_password|auth_token|access_token|private_key)\\s+[\"'][^\"'\\n]{6,}[\"']"
       ]
     }
