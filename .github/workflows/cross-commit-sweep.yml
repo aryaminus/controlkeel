@@ -52,3 +52,7 @@ jobs:
           name: cross-commit-sweep-${{ github.run_id }}
           path: artifacts/cross-commit-sweep.md
           retention-days: 30
+      # Last, so an advisory fails the run without hiding the other results.
+      - name: Check dependencies for security advisories
+        if: ${{ !cancelled() }}
+        run: mix hex.audit
