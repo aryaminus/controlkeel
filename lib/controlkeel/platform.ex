@@ -39,6 +39,8 @@ defmodule ControlKeel.Platform do
     "audit.exported"
   ]
   @retry_backoff_ms [0, 100, 250]
+  # `response_body` is varchar(255) on Postgres.
+  @stored_reply_length 255
 
   def webhook_events, do: @webhook_events
 
@@ -1060,7 +1062,7 @@ defmodule ControlKeel.Platform do
 
     %{
       response_code: response.status,
-      response_body: response.body |> to_string() |> String.slice(0, 1_000),
+      response_body: response.body |> to_string() |> String.slice(0, @stored_reply_length),
       status: if(delivered?, do: "delivered", else: "failed"),
       next_retry_at: nil
     }
@@ -1068,7 +1070,7 @@ defmodule ControlKeel.Platform do
 
   defp delivery_outcome({:error, reason}) do
     %{
-      response_body: reason |> inspect() |> String.slice(0, 1_000),
+      response_body: reason |> inspect() |> String.slice(0, @stored_reply_length),
       status: "failed",
       next_retry_at: nil
     }

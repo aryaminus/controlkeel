@@ -252,6 +252,8 @@ defmodule ControlKeel.PlatformTest do
   end
 
   test "a JSON reply is recorded and an error reply is retried, then marked failed" do
+    reply = Jason.encode!(%{"received" => String.duplicate("x", 500)})
+
     for {status, expected, attempts} <- [{200, "delivered", 1}, {500, "failed", 3}] do
       workspace = workspace_fixture()
       bypass = Bypass.open()
@@ -265,7 +267,7 @@ defmodule ControlKeel.PlatformTest do
       Bypass.expect(bypass, "POST", "/hooks", fn conn ->
         conn
         |> Plug.Conn.put_resp_content_type("application/json")
-        |> Plug.Conn.send_resp(status, ~s({"received":true}))
+        |> Plug.Conn.send_resp(status, reply)
       end)
 
       Platform.emit_event("task.completed", %{"workspace_id" => workspace.id}, async: false)
@@ -273,7 +275,7 @@ defmodule ControlKeel.PlatformTest do
       assert [delivery] = Platform.list_deliveries(workspace.id)
       assert delivery.status == expected
       assert delivery.response_code == status
-      assert delivery.response_body == ~s({"received":true})
+      assert delivery.response_body == String.slice(reply, 0, 255)
       assert delivery.attempts == attempts
     end
   end
