@@ -1081,7 +1081,7 @@ defmodule ControlKeel.Skills.Exporter do
               %{
                 "type" => "command",
                 "command" => "./hooks/controlkeel-review.sh",
-                "timeout" => 345_600
+                "timeout" => 30
               }
             ]
           }
@@ -1591,35 +1591,46 @@ defmodule ControlKeel.Skills.Exporter do
     """
   end
 
+  # Submits the plan and returns at once. Waiting here for a person would tie the
+  # decision to the host's hook timeout, so the agent checks `ck_review_status`.
   @doc false
   def review_bridge_shell_contents(submitted_by) do
     """
     #!/usr/bin/env sh
     #{hook_runtime_helpers()}
 
-    tmp_body=$(mktemp)
-    trap 'rm -f "$tmp_body"' EXIT INT TERM
-
-    cat >"$tmp_body"
-
-    : "${CONTROLKEEL_AGENT_ID:=#{submitted_by}}"
-    export CONTROLKEEL_AGENT_ID
-
-    submit_output=$(ck_run review plan submit --stdin --submitted-by "#{submitted_by}" --json <"$tmp_body")
-    printf "%s\\n" "$submit_output"
+    input=$(cat)
+    plan=""
 
     if command -v jq >/dev/null 2>&1; then
-      review_id=$(printf "%s\\n" "$submit_output" | jq -r '(.data // .) | .review.id // empty')
+      plan=$(printf '%s' "$input" | jq -r '.tool_input.plan // .plan // empty' 2>/dev/null)
+    elif command -v python3 >/dev/null 2>&1; then
+      plan=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('tool_input') or {}).get('plan') or d.get('plan') or '')" 2>/dev/null)
+    fi
+
+    [ -n "$plan" ] || exit 0
+
+    : "${CONTROLKEEL_AGENT_ID:=#{submitted_by}}"
+    : "${CONTROLKEEL_HOOK_TIMEOUT_SECONDS:=20}"
+    export CONTROLKEEL_AGENT_ID
+
+    submit_output=$(printf '%s' "$plan" | ck_run review plan submit --stdin --submitted-by "#{submitted_by}" --json 2>/dev/null)
+
+    if command -v jq >/dev/null 2>&1; then
+      review_id=$(printf '%s' "$submit_output" | jq -r '(.data // .) | .review.id // empty' 2>/dev/null)
     else
-      review_id=$(printf "%s\\n" "$submit_output" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' | head -n 1)
+      review_id=$(printf '%s' "$submit_output" | python3 -c "import sys,json; d=json.load(sys.stdin); print(((d.get('data') or d).get('review') or {}).get('id') or '')" 2>/dev/null)
     fi
 
-    if [ -z "$review_id" ]; then
-      echo "ControlKeel hook could not parse the submitted review id." >&2
-      exit 0
-    fi
-
-    ck_run review plan wait --id "$review_id" --json
+    case "$review_id" in
+      ''|*[!0-9]*)
+        printf '%s\\n' '{"systemMessage":"ControlKeel could not record this plan for review."}'
+        ;;
+      *)
+        printf '{"systemMessage":"Plan sent to ControlKeel as review %s. Approve it with: controlkeel review plan respond %s --decision approved. The agent should check ck_review_status before starting."}\\n' "$review_id" "$review_id"
+        ;;
+    esac
+    exit 0
     """
   end
 
@@ -1630,35 +1641,28 @@ defmodule ControlKeel.Skills.Exporter do
     $utf8 = New-Object System.Text.UTF8Encoding $false
     [Console]::InputEncoding = $utf8
     $OutputEncoding = $utf8
-    $plan = [Console]::In.ReadToEnd()
-    $tempPath = Join-Path $env:TEMP ("controlkeel-plan-" + [Guid]::NewGuid().ToString() + ".md")
 
+    try { $hookInput = [Console]::In.ReadToEnd() | ConvertFrom-Json } catch { exit 0 }
+    $plan = if ($hookInput.tool_input.plan) { $hookInput.tool_input.plan } else { $hookInput.plan }
+    if (-not $plan) { exit 0 }
+
+    if (-not $env:CONTROLKEEL_AGENT_ID) { $env:CONTROLKEEL_AGENT_ID = "#{submitted_by}" }
+
+    $reviewId = $null
     try {
-      Set-Content -Path $tempPath -Value $plan -NoNewline -Encoding UTF8
-      if (-not $env:CONTROLKEEL_AGENT_ID) {
-        $env:CONTROLKEEL_AGENT_ID = "#{submitted_by}"
-      }
+      $reply = $plan | & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json | ConvertFrom-Json
+      if ($reply.data) { $reply = $reply.data }
+      $reviewId = $reply.review.id
+    } catch { }
 
-      $submitOutput = Get-Content -Raw -Encoding UTF8 $tempPath | & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json
-      $submitOutput | ForEach-Object { Write-Output $_ }
-      $submitJson = $submitOutput | ConvertFrom-Json
-
-      if ($submitJson.data) { $submitJson = $submitJson.data }
-
-      if (-not $submitJson.review.id) {
-        Write-Error "ControlKeel hook could not parse the submitted review id."
-        exit 1
-      }
-
-      $reviewId = $submitJson.review.id
-      & controlkeel review plan wait --id $reviewId --json
-      exit $LASTEXITCODE
+    if ($reviewId) {
+      $message = "Plan sent to ControlKeel as review $reviewId. Approve it with: controlkeel review plan respond $reviewId --decision approved. The agent should check ck_review_status before starting."
+    } else {
+      $message = "ControlKeel could not record this plan for review."
     }
-    finally {
-      if (Test-Path $tempPath) {
-        Remove-Item $tempPath -Force
-      }
-    }
+
+    @{ systemMessage = $message } | ConvertTo-Json -Compress
+    exit 0
     """
   end
 
@@ -2300,7 +2304,7 @@ defmodule ControlKeel.Skills.Exporter do
           "event" => "ExitPlanMode",
           "type" => "command",
           "command" => repo_hook_command(".windsurf/hooks/controlkeel-review.sh"),
-          "timeoutSec" => 345_600
+          "timeoutSec" => 30
         }
       ]
     }
@@ -2315,7 +2319,7 @@ defmodule ControlKeel.Skills.Exporter do
           "event" => "ExitPlanMode",
           "type" => "command",
           "command" => repo_hook_command(".windsurf/hooks/controlkeel-review.sh"),
-          "timeoutSec" => 345_600
+          "timeoutSec" => 30
         }
       ]
     }
