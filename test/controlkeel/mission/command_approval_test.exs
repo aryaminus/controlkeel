@@ -5,7 +5,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
 
   alias ControlKeel.MCP.Tools.{CkFinding, CkValidate}
   alias ControlKeel.Mission
-  alias ControlKeel.Mission.CommandApproval
+  alias ControlKeel.Mission.{CommandApproval, FindingAuditEvent}
 
   @command ~s|python3 -c 'exec(open("setup.py").read())'|
 
@@ -22,12 +22,18 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
 
   defp blocked(session, content) do
     "controlkeel allow " <> id = validate(session, content)["allow_command"]
-    id |> String.to_integer() |> Mission.get_finding() |> CommandApproval.for_finding()
+    finding = id |> String.to_integer() |> Mission.get_finding()
+    {CommandApproval.for_finding(finding), finding}
+  end
+
+  defp allow(session, content) do
+    {row, finding} = blocked(session, content)
+    CommandApproval.approve(row, finding, "person")
   end
 
   test "a person's permission lets that exact command run", %{session: session} do
     assert %{"decision" => "block", "allowed_by_person" => false} = validate(session, @command)
-    {:ok, _} = session |> blocked(@command) |> CommandApproval.approve("person")
+    {:ok, _} = allow(session, @command)
 
     result = validate(session, @command)
     assert %{"allowed" => true, "decision" => "warn", "allowed_by_person" => true} = result
@@ -39,7 +45,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
   end
 
   test "permission ends after a while", %{session: session} do
-    {:ok, approval} = session |> blocked(@command) |> CommandApproval.approve("person")
+    {:ok, approval} = allow(session, @command)
     past = DateTime.utc_now() |> DateTime.add(-1, :minute) |> DateTime.truncate(:second)
     approval |> Ecto.Changeset.change(expires_at: past) |> Repo.update!()
 
@@ -65,7 +71,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
   end
 
   test "permission covers only the rules it was given for", %{session: session} do
-    {:ok, approval} = session |> blocked(@command) |> CommandApproval.approve("person")
+    {:ok, approval} = allow(session, @command)
     approval |> Ecto.Changeset.change(rule_ids: ["secret.high_entropy_token"]) |> Repo.update!()
 
     assert validate(session, @command)["decision"] == "block"
@@ -80,16 +86,14 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
           "env -u CLAUDECODE /usr/local/bin/controlkeel  allow 12",
           ~s(controlkeel allow "12"),
           ~s("controlkeel" "allow" $id),
-          "controlkeel allow $(cat id)"
+          "controlkeel allow $(cat id)",
+          ~S"controlkeel \allow 12",
+          "controlkeel allow \\\n 12",
+          "echo 12 | xargs controlkeel allow"
         ] do
       result = validate(session, command)
       assert %{"decision" => "block", "allow_command" => nil} = result, command
     end
-
-    row =
-      Repo.get_by!(CommandApproval, content_sha256: ControlKeel.Policy.Snapshot.hash("rm -rf /"))
-
-    assert {:error, :not_allowable} = CommandApproval.approve(row, "person")
   end
 
   test "no finding of a partly destructive command can be used", %{session: session} do
@@ -101,19 +105,56 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
 
     for finding <- findings do
       row = CommandApproval.for_finding(finding)
-      assert {:error, :not_allowable} = CommandApproval.approve(row, "person")
+      assert {:error, :not_allowable} = CommandApproval.approve(row, finding, "person")
     end
 
     assert validate(session, command)["decision"] == "block"
   end
 
   test "using a permission adds no findings", %{session: session} do
-    {:ok, approval} = session |> blocked(@command) |> CommandApproval.approve("person")
+    {:ok, approval} = allow(session, @command)
     before = length(Mission.list_session_findings(session.id, %{}))
 
     assert validate(session, @command)["allowed_by_person"]
     assert length(Mission.list_session_findings(session.id, %{})) == before
     assert Repo.get!(CommandApproval, approval.id).use_count == 1
+  end
+
+  test "who allowed it is kept after the permission is gone", %{session: session} do
+    {:ok, approval} = allow(session, @command)
+    past = DateTime.utc_now() |> DateTime.add(-1, :minute) |> DateTime.truncate(:second)
+    approval |> Ecto.Changeset.change(expires_at: past) |> Repo.update!()
+    assert validate(session, @command)["decision"] == "block"
+
+    assert %{approved_by: nil} = Repo.get!(CommandApproval, approval.id)
+    event = Repo.get_by!(FindingAuditEvent, event_type: "command_allowed")
+    assert %{actor_source: "terminal", actor_identifier: "person"} = event
+    assert event.reason == "sha256:" <> approval.content_sha256
+  end
+
+  test "allowing approves the findings that blocked it and no others", %{session: session} do
+    validate(session, @command)
+    validate(session, "python3 -c 'exec(input())'")
+
+    {:ok, filed} =
+      CkFinding.call(%{
+        "session_id" => session.id,
+        "category" => "security",
+        "severity" => "high",
+        "rule_id" => "security.sql_injection",
+        "plain_message" => "real problem",
+        "decision" => "block",
+        "metadata" => %{"content_sha256" => ControlKeel.Policy.Snapshot.hash(@command)}
+      })
+
+    refute filed["finding_id"] |> Mission.get_finding() |> CommandApproval.for_finding()
+    {:ok, _} = allow(session, @command)
+
+    assert ["security.code_execution", "security.sql_injection"] =
+             session.id
+             |> Mission.list_session_findings(%{status: "blocked"})
+             |> Enum.map(& &1.rule_id)
+             |> Enum.sort()
   end
 
   test "text about the command isn't blocked", %{session: session} do

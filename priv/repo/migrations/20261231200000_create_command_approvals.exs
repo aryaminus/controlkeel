@@ -13,6 +13,7 @@ defmodule ControlKeel.Repo.Migrations.CreateCommandApprovals do
       add :content_sha256, :string, null: false
       add :content_bytes, :integer, null: false
       add :rule_ids, {:array, :string}, null: false, default: []
+      add :finding_ids, {:array, :integer}, null: false, default: []
       add :approved_at, :utc_datetime
       add :approved_by, :string
       add :expires_at, :utc_datetime

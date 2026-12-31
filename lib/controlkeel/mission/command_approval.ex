@@ -12,7 +12,8 @@ defmodule ControlKeel.Mission.CommandApproval do
 
   import Ecto.Query
 
-  alias ControlKeel.Mission.{Finding, Session}
+  alias ControlKeel.Mission
+  alias ControlKeel.Mission.{Finding, FindingAuditEvent, Session}
   alias ControlKeel.Policy.PackLoader
   alias ControlKeel.Repo
 
@@ -22,6 +23,7 @@ defmodule ControlKeel.Mission.CommandApproval do
     field :content_sha256, :string
     field :content_bytes, :integer
     field :rule_ids, {:array, :string}, default: []
+    field :finding_ids, {:array, :integer}, default: []
     field :approved_at, :utc_datetime
     field :approved_by, :string
     field :expires_at, :utc_datetime
@@ -45,8 +47,14 @@ defmodule ControlKeel.Mission.CommandApproval do
   end
 
   @doc "Records a blocked command. Any earlier permission for it ends."
-  def record_block(session_id, sha256, bytes, rule_ids) do
-    changes = [rule_ids: rule_ids, approved_at: nil, approved_by: nil, expires_at: nil]
+  def record_block(session_id, sha256, bytes, rule_ids, finding_ids) do
+    changes = [
+      rule_ids: rule_ids,
+      finding_ids: finding_ids,
+      approved_at: nil,
+      approved_by: nil,
+      expires_at: nil
+    ]
 
     Repo.insert(
       struct(
@@ -58,36 +66,99 @@ defmodule ControlKeel.Mission.CommandApproval do
     )
   end
 
-  @doc "The blocked command that a finding came from."
-  def for_finding(%Finding{session_id: session_id, metadata: metadata}) do
-    case metadata do
-      %{"content_sha256" => sha256} when is_binary(sha256) ->
-        Repo.get_by(__MODULE__, session_id: session_id, content_sha256: sha256)
-
-      _ ->
-        nil
+  @doc """
+  The blocked command that a finding came from. Only findings recorded by the
+  latest block count: an agent can file one with any hash in its metadata.
+  """
+  def for_finding(%Finding{id: id, session_id: session_id, metadata: metadata}) do
+    with %{"content_sha256" => sha256} when is_binary(sha256) <- metadata,
+         %__MODULE__{} = blocked <-
+           Repo.get_by(__MODULE__, session_id: session_id, content_sha256: sha256),
+         true <- id in blocked.finding_ids do
+      blocked
+    else
+      _ -> nil
     end
   end
 
-  def approve(%__MODULE__{} = blocked, approved_by) do
+  @doc "What each rule says, from the policy pack rather than the finding."
+  def explain(%__MODULE__{rule_ids: rule_ids}) do
+    for rule <- PackLoader.load!("baseline"), rule.id in rule_ids do
+      "#{rule.id}: #{rule.plain_message}"
+    end
+  end
+
+  @doc """
+  Allows the command, keeps an append-only record of who did, and approves the
+  findings that blocked it.
+  """
+  def approve(%__MODULE__{} = blocked, %Finding{} = finding, approved_by) do
     if allowable?(blocked.rule_ids) do
-      blocked
-      |> Ecto.Changeset.change(
-        approved_at: now(),
-        approved_by: approved_by,
-        expires_at: DateTime.add(now(), @minutes, :minute)
-      )
-      |> Repo.update()
+      Repo.transaction(fn ->
+        with {:ok, approval} <- grant(blocked, approved_by),
+             {:ok, _event} <- record_allowed(approval, finding, approved_by),
+             :ok <- approve_findings(approval, approved_by) do
+          approval
+        else
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end)
     else
       {:error, :not_allowable}
     end
+  end
+
+  defp grant(blocked, approved_by) do
+    blocked
+    |> Ecto.Changeset.change(
+      approved_at: now(),
+      approved_by: approved_by,
+      expires_at: DateTime.add(now(), @minutes, :minute)
+    )
+    |> Repo.update()
+  end
+
+  # The row is reset when the command is blocked again, so the lasting record of
+  # who allowed it is an audit event.
+  defp record_allowed(approval, finding, approved_by) do
+    %FindingAuditEvent{}
+    |> FindingAuditEvent.changeset(%{
+      finding_id: finding.id,
+      event_type: "command_allowed",
+      previous_status: finding.status,
+      new_status: "approved",
+      reason: "sha256:#{approval.content_sha256}",
+      actor_source: "terminal",
+      actor_identifier: approved_by,
+      recorded_at: now()
+    })
+    |> Repo.insert()
+  end
+
+  # Only findings for the rules that blocked the command: an agent can file a
+  # finding with any hash in its metadata.
+  defp approve_findings(approval, approved_by) do
+    approval.session_id
+    |> Mission.list_session_findings(%{status: "blocked"})
+    |> Enum.filter(
+      &(&1.rule_id in approval.rule_ids and
+          (&1.metadata || %{})["content_sha256"] == approval.content_sha256)
+    )
+    |> Enum.reduce_while(:ok, fn finding, :ok ->
+      opts = [actor_source: "terminal", actor_identifier: approved_by, reason: "command allowed"]
+
+      case Mission.approve_finding(finding, opts) do
+        {:ok, _finding} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
   end
 
   @doc """
   Whether a person has allowed this exact command for all of these rules. Counts
   the use.
   """
-  def use_permission(session_id, sha256, rule_ids) do
+  def permitted?(session_id, sha256, rule_ids) do
     query =
       from a in __MODULE__,
         where:

@@ -194,7 +194,8 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
            CommandApproval.for_finding(finding) || {:error, :no_command},
          true <- CommandApproval.allowable?(blocked.rule_ids) || {:error, :not_allowable},
          :ok <- confirm_allow(blocked),
-         {:ok, _} <- CommandApproval.approve(blocked, System.get_env("USER") || "terminal") do
+         {:ok, _} <-
+           CommandApproval.approve(blocked, finding, System.get_env("USER") || "terminal") do
       {:ok,
        [
          "Allowed for #{CommandApproval.minutes()} minutes. Ask the agent to retry the same command."
@@ -523,7 +524,8 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
   defp confirm_allow(blocked) do
     IO.puts("""
     Blocked command: #{blocked.content_bytes} bytes, last tried #{blocked.updated_at}
-    Rules: #{Enum.join(blocked.rule_ids, ", ")}
+
+    #{Enum.join(CommandApproval.explain(blocked), "\n")}
 
     This lets that exact command run in this project for #{CommandApproval.minutes()} minutes.
     The command itself isn't stored, so check it in your agent's window first.
@@ -549,7 +551,9 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
   defp allow_error(:wrong_session),
     do: "That finding does not belong to the current governed session."
 
-  defp allow_error(:no_command), do: "That finding did not come from a blocked shell command."
+  defp allow_error(:no_command),
+    do:
+      "That number isn't from the latest block of a shell command. Use the one in the agent's last message."
 
   defp allow_error(:not_allowable),
     do: "This rule can't be allowed. If you need the command, run it yourself."

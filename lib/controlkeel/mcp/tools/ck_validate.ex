@@ -74,6 +74,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
       {result, permission} = normalized |> FastPath.scan() |> apply_permission(normalized)
       persisted = if permission == :allowed, do: [], else: result.findings
       finding_ids = maybe_persist(normalized, persisted)
+      record_block(normalized, result, finding_ids)
       maybe_record_security_scan_outcome(normalized, result)
       trust_advisory = trust_policy_advisory(normalized["task_id"])
       precedent = lookup_precedent(normalized, result.findings)
@@ -227,10 +228,9 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
        when is_integer(session_id) do
     sha256 = ControlKeel.Policy.Snapshot.hash(content)
 
-    rule_ids =
-      for(f <- result.findings, f.decision == "block", do: f.rule_id) |> Enum.uniq()
+    rule_ids = blocking_rules(result)
 
-    if CommandApproval.use_permission(session_id, sha256, rule_ids) do
+    if CommandApproval.permitted?(session_id, sha256, rule_ids) do
       findings =
         Enum.map(result.findings, fn
           %{decision: "block"} = finding -> %{finding | decision: "warn"}
@@ -245,14 +245,31 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
            summary: "A person allowed this exact command."
        }, :allowed}
     else
-      if Mission.get_session(session_id),
-        do: CommandApproval.record_block(session_id, sha256, byte_size(content), rule_ids)
-
       {result, if(CommandApproval.allowable?(rule_ids), do: :can_ask, else: :none)}
     end
   end
 
   defp apply_permission(result, _normalized), do: {result, :none}
+
+  defp record_block(
+         %{"kind" => "shell", "session_id" => session_id, "content" => content},
+         %Scanner.Result{decision: "block"} = result,
+         [_ | _] = finding_ids
+       ) do
+    CommandApproval.record_block(
+      session_id,
+      ControlKeel.Policy.Snapshot.hash(content),
+      byte_size(content),
+      blocking_rules(result),
+      finding_ids
+    )
+  end
+
+  defp record_block(_normalized, _result, _finding_ids), do: :ok
+
+  defp blocking_rules(result) do
+    for(f <- result.findings, f.decision == "block", do: f.rule_id) |> Enum.uniq()
+  end
 
   defp allow_command(:can_ask, [finding_id | _]), do: "controlkeel allow #{finding_id}"
   defp allow_command(_permission, _finding_ids), do: nil
