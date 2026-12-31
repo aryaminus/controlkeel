@@ -24,22 +24,22 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
             {"cursor-native", ".cursor/rules/team.mdc"},
             {"cursor-native", ".cursor/commands/deploy.md"},
             {"github-repo", ".github/agents/reviewer.md"},
-            {"github-repo", ".github/copilot-instructions.md"},
-            {"roo-native", ".roo/rules/style.md"}
+            {"github-repo", ".github/copilot-instructions.md"}
           ] do
         {target, write!(root, path, "mine\n")}
       end
 
-    stale = write!(root, ".cursor/rules/controlkeel-retired.mdc", "old\n")
+    for path <- [".cursor/rules/ck-team.mdc", ".warp/README.md"], do: write!(root, path, "mine\n")
     vscode = write!(root, ".vscode/mcp.json", ~s({"servers":{"mine":{"command":"x"}}}))
     write!(root, ".vscode/settings.json", "{}")
 
-    for _ <- 1..2, target <- ~w(cursor-native github-repo roo-native) do
+    for _ <- 1..2, target <- ~w(cursor-native github-repo warp-native) do
       assert {:ok, _} = Skills.install(target, root, scope: "project")
     end
 
     for {_target, path} <- mine, do: assert(File.read!(path) == "mine\n", path)
-    refute File.exists?(stale)
+    assert File.read!(Path.join(root, ".cursor/rules/ck-team.mdc")) == "mine\n"
+    assert File.read!(Path.join(root, ".warp/README.md")) == "mine\n"
     assert File.exists?(Path.join(root, ".cursor/rules/controlkeel.mdc"))
     assert File.read!(Path.join(root, ".vscode/settings.json")) == "{}"
 
@@ -48,13 +48,34 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert vscode |> File.read!() =~ "controlkeel"
   end
 
+  test "a generated file is refreshed only while it is unedited", %{root: root} do
+    assert {:ok, _} = Skills.install("warp-native", root, scope: "project")
+    readme = Path.join(root, ".warp/README.md")
+    generated = File.read!(readme)
+    record = Path.join(root, "controlkeel/installed-files.json")
+
+    # What an older release would have left behind.
+    File.write!(readme, "older text\n")
+    installed = record |> File.read!() |> Jason.decode!()
+    key = Enum.find(Map.keys(installed), &String.ends_with?(&1, ".warp/README.md"))
+    hash = :sha256 |> :crypto.hash("older text\n") |> Base.encode16(case: :lower)
+    File.write!(record, Jason.encode!(Map.put(installed, key, hash)))
+
+    assert {:ok, _} = Skills.install("warp-native", root, scope: "project")
+    assert File.read!(readme) == generated
+
+    edited = generated <> "ControlKeel notes from the team\n"
+    File.write!(readme, edited)
+    assert {:ok, _} = Skills.install("warp-native", root, scope: "project")
+    assert File.read!(readme) == edited
+  end
+
   test "a config that cannot be parsed stops the install untouched", %{root: root} do
     body = ~s({\n  // my servers\n  "servers": {}\n})
     path = write!(root, ".vscode/mcp.json", body)
 
-    assert_raise UserConfig.Error, ~r/left unchanged/, fn ->
-      Skills.install("github-repo", root, scope: "project")
-    end
+    assert {:error, message} = Skills.install("github-repo", root, scope: "project")
+    assert message =~ "left unchanged"
 
     assert File.read!(path) == body
   end

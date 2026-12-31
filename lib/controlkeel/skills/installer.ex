@@ -3,6 +3,7 @@ defmodule ControlKeel.Skills.Installer do
 
   alias ControlKeel.Project.Binding
   alias ControlKeel.Skills.Exporter
+  alias ControlKeel.Skills.InstalledFiles
   alias ControlKeel.Skills.Registry
   alias ControlKeel.Skills.SkillTarget
   alias ControlKeel.UserConfig
@@ -40,6 +41,16 @@ defmodule ControlKeel.Skills.Installer do
       nil -> {:error, :unknown_target}
       {:error, reason} -> {:error, reason}
     end
+  rescue
+    error in UserConfig.Error -> {:error, Exception.message(error)}
+  end
+
+  @doc "Removes ControlKeel's entries from a hooks file it was merged into."
+  def remove_managed_hooks(path, script_prefix) do
+    if File.exists?(path), do: merge_hooks_json!(%{}, path, script_prefix)
+    :ok
+  rescue
+    UserConfig.Error -> :ok
   end
 
   # After a project-scoped install, add the exact repo-relative paths CK wrote
@@ -608,10 +619,13 @@ defmodule ControlKeel.Skills.Installer do
     guarded? = plugin_version_downgrade?(src_plugin_json, dest_plugin_json)
 
     unless guarded? do
-      copy_tree_contents(
-        Path.join(plan.output_dir, ".cursor-plugin"),
-        Path.join(project_root, ".cursor-plugin")
-      )
+      source = Path.join(plan.output_dir, ".cursor-plugin")
+      destination = Path.join(project_root, ".cursor-plugin")
+
+      # A plugin that names itself ControlKeel is ours, including one installed
+      # before installs were recorded, so its files are replaced.
+      if ck_plugin?(dest_plugin_json), do: remove_counterparts(source, destination)
+      copy_tree_contents(source, destination)
     end
 
     maybe_install_project_agents_md!(plan.output_dir, project_root, opts)
@@ -1278,52 +1292,73 @@ defmodule ControlKeel.Skills.Installer do
     )
   end
 
-  # Copy a generated tree into a host folder the user also keeps files in, such
-  # as `.cursor/rules` or `.github`. Only ControlKeel's own files are replaced
-  # or retired; everything else in the folder stays.
-  defp copy_tree_contents(source_root, destination_root) do
-    File.mkdir_p!(destination_root)
-    entries = File.ls!(source_root)
-    retire_stale_files(destination_root, entries)
+  defp ck_plugin?(plugin_json) do
+    with {:ok, body} <- File.read(plugin_json),
+         {:ok, %{"name" => "controlkeel"}} <- Jason.decode(body) do
+      true
+    else
+      _ -> false
+    end
+  end
 
-    Enum.each(entries, fn entry ->
+  defp remove_counterparts(source_root, destination_root) do
+    for entry <- map_dir_listing(source_root) do
       source = Path.join(source_root, entry)
       destination = Path.join(destination_root, entry)
 
       if File.dir?(source),
-        do: copy_tree_contents(source, destination),
-        else: copy_generated_file!(source, destination)
+        do: remove_counterparts(source, destination),
+        else: File.rm(destination)
+    end
+  end
+
+  # Copy a generated tree into a host folder the user also keeps files in, such
+  # as `.cursor/rules` or `.github`. Only files ControlKeel wrote are replaced or
+  # retired; everything else in the folder stays.
+  defp copy_tree_contents(source_root, destination_root) do
+    InstalledFiles.update(source_root, &copy_tree(source_root, destination_root, &1))
+  end
+
+  defp copy_generated_file!(source, destination) do
+    InstalledFiles.update(source, &copy_file(source, destination, &1))
+  end
+
+  defp copy_tree(source_root, destination_root, installed) do
+    File.mkdir_p!(destination_root)
+    entries = File.ls!(source_root)
+
+    # Files an earlier release generated here and this one no longer does.
+    for name <- map_dir_listing(destination_root),
+        name not in entries,
+        path = Path.join(destination_root, name),
+        InstalledFiles.unchanged?(installed, path),
+        do: File.rm(path)
+
+    Enum.reduce(entries, installed, fn entry, installed ->
+      source = Path.join(source_root, entry)
+      destination = Path.join(destination_root, entry)
+
+      if File.dir?(source),
+        do: copy_tree(source, destination, installed),
+        else: copy_file(source, destination, installed)
     end)
   end
 
-  # Files earlier releases generated under ControlKeel's own names.
-  defp retire_stale_files(destination_root, entries) do
-    for name <- map_dir_listing(destination_root),
-        name not in entries,
-        ck_file_name?(name),
-        path = Path.join(destination_root, name),
-        File.regular?(path) do
-      File.rm(path)
+  defp copy_file(source, destination, installed) do
+    if not File.exists?(destination) or InstalledFiles.unchanged?(installed, destination) or
+         ck_named?(source) do
+      File.mkdir_p!(Path.dirname(destination))
+      File.cp!(source, destination)
+      InstalledFiles.record(installed, destination)
+    else
+      installed
     end
   end
 
-  defp ck_file_name?(name), do: String.starts_with?(name, ["controlkeel-", "controlkeel.", "ck-"])
-
-  # A generated file never replaces one the user wrote at the same path. Ours
-  # are recognised by name, or by mentioning ControlKeel.
-  defp copy_generated_file!(source, destination) do
-    users_own? =
-      not ck_file_name?(Path.basename(destination)) and
-        "skills" not in Path.split(destination) and
-        case File.read(destination) do
-          {:ok, body} -> String.trim(body) != "" and not (body =~ ~r/controlkeel/i)
-          {:error, _} -> false
-        end
-
-    unless users_own? do
-      File.mkdir_p!(Path.dirname(destination))
-      File.cp!(source, destination)
-    end
+  # Generated names nobody else would pick, and skills, which have a manifest.
+  defp ck_named?(source) do
+    String.starts_with?(Path.basename(source), ["controlkeel-", "controlkeel.", "ck-"]) or
+      "skills" in (source |> InstalledFiles.path_in_bundle() |> Path.split())
   end
 
   defp replace_directory!(source_root, destination_root) do

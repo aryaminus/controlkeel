@@ -878,6 +878,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
         map
         |> drop_mcp_server("mcpServers", server)
         |> drop_mcp_server("mcp", server)
+        |> drop_mcp_server("servers", server)
         |> prune_empty_mcp_keys()
 
       cond do
@@ -901,6 +902,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
     map
     |> drop_empty_map_key("mcpServers")
     |> drop_empty_map_key("mcp")
+    |> drop_empty_map_key("servers")
   end
 
   defp drop_empty_map_key(map, key) do
@@ -972,6 +974,9 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
     removed =
       for relative <- bundle_files(dir),
           not MapSet.member?(keep, relative),
+          # A bundle also holds copies of the user's own skills; the skill
+          # manifest below knows which ones are ControlKeel's.
+          not String.starts_with?(relative, [".agents/skills/", ".claude/skills/"]),
           others == %{} or not String.starts_with?(relative, ".agents/"),
           path = Path.join(root, relative),
           unchanged_copy?(path, Path.join(dir, relative)),
@@ -979,6 +984,8 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
         prune_empty_parents(Path.dirname(path), root)
         path
       end
+
+    merged = remove_merged_entries(bundle_files(dir), keep, root)
 
     # The skill manifest is written at install time, so it is not in the bundle.
     skills =
@@ -999,7 +1006,31 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
 
     if dir && target not in other_targets, do: File.rm_rf(dir)
 
-    removed ++ skills ++ shared_mcp
+    removed ++ merged ++ skills ++ shared_mcp
+  end
+
+  # Files that held the user's own settings were merged into, so they no longer
+  # match the bundle. Take only ControlKeel's entries back out.
+  defp remove_merged_entries(files, keep, root) do
+    Enum.flat_map(files, fn relative ->
+      path = Path.join(root, relative)
+
+      cond do
+        MapSet.member?(keep, relative) or not File.exists?(path) ->
+          []
+
+        # The project's `.mcp.json` is shared by several hosts and goes last.
+        Path.basename(relative) == "mcp.json" ->
+          cleanup_json_mcp_file(path, "controlkeel")
+
+        Path.basename(relative) == "hooks.json" ->
+          Skills.Installer.remove_managed_hooks(path, Path.dirname(relative) <> "/hooks/")
+          []
+
+        true ->
+          []
+      end
+    end)
   end
 
   defp install_target(agent_key, attrs),

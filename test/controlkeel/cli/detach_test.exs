@@ -309,6 +309,43 @@ defmodule ControlKeel.CLI.DetachTest do
     assert agents == %{}
   end
 
+  test "detach keeps the user's own skill and entries in merged configs", %{tmp: tmp} do
+    originals = %{
+      ".agents/skills/team/SKILL.md" => "---\nname: team\ndescription: Ours\n---\n\nMine.\n",
+      ".vscode/mcp.json" => ~s({"servers":{"mine":{"command":"x"}}}),
+      ".github/mcp.json" => ~s({"mcpServers":{"mine":{"command":"x"}}}),
+      ".cursor/hooks.json" => ~s({"version":1,"hooks":{"stop":[{"command":"./mine.sh"}]}})
+    }
+
+    for {path, body} <- originals do
+      full = Path.join(tmp, path)
+      File.mkdir_p!(Path.dirname(full))
+      File.write!(full, body)
+    end
+
+    capture_io(fn ->
+      for agent <- ["cursor", "copilot"] do
+        parsed = %{command: :attach, args: [agent], options: %{project_root: tmp}}
+        assert 0 == CLI.execute(parsed, project_root: tmp)
+      end
+    end)
+
+    for agent <- ["cursor", "copilot"], do: run_detach(tmp, agent)
+
+    refute File.exists?(Path.join(tmp, ".cursor-plugin"))
+
+    for {path, body} <- originals do
+      remaining = File.read!(Path.join(tmp, path))
+
+      if String.ends_with?(path, ".json") do
+        refute remaining =~ ~r/controlkeel|ck-/, path
+        assert remaining =~ "mine", path
+      else
+        assert remaining == body
+      end
+    end
+  end
+
   test "detaching an agent that was never attached reports a clear error", %{tmp: tmp} do
     output =
       capture_io(:stderr, fn ->

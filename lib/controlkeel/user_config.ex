@@ -7,10 +7,7 @@ defmodule ControlKeel.UserConfig do
   empty: writing back an "empty" config would erase the user's settings.
   """
 
-  defmodule Error do
-    @moduledoc "A user's config file could not be read or understood."
-    defexception [:message]
-  end
+  alias ControlKeel.UserConfig.Error
 
   @doc "Returns the file's top-level map, or `%{}` when it is missing or blank."
   def read_map!(path, format \\ :json) do
