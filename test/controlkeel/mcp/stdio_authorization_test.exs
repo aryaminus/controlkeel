@@ -302,6 +302,28 @@ defmodule ControlKeel.Mcp.StdioAuthorizationTest do
       assert row.workspace_id == nil
     end
 
+    test "denies a copied project, whose binding names another real one" do
+      original = tmp_root()
+      root = tmp_root()
+
+      binding = %{
+        "version" => 1,
+        "project_root" => original,
+        "workspace_id" => 1,
+        "session_id" => 1,
+        "agent" => "claude",
+        "attached_agents" => %{}
+      }
+
+      write_raw_binding(original, binding)
+      write_raw_binding(root, binding)
+
+      assert {:error, {:forbidden, message}} =
+               StdioAuthorization.authorize_tool_call(root, "ck_git_commit", %{})
+
+      assert message =~ "workspace binding"
+    end
+
     test "denies when the binding exists but does not match the project root" do
       root = tmp_root()
 

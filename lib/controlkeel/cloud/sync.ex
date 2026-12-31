@@ -283,7 +283,10 @@ defmodule ControlKeel.Cloud.Sync do
   defp insert_new(schema, ext_id, payload) do
     attrs = payload_to_attrs(payload, schema) |> Map.put(:external_id, ext_id)
 
-    case schema |> struct() |> schema.changeset(attrs) |> Repo.insert() do
+    case schema
+         |> struct(created_at(schema, payload))
+         |> schema.changeset(attrs)
+         |> Repo.insert() do
       {:ok, record} ->
         %{action: :insert, external_id: ext_id, id: record.id}
 
@@ -294,6 +297,18 @@ defmodule ControlKeel.Cloud.Sync do
           external_id: ext_id,
           errors: format_errors(changeset)
         }
+    end
+  end
+
+  # Records keep the time they were made, not the time they were uploaded, so that
+  # daily totals are right. A clock running ahead cannot place them in the future.
+  defp created_at(schema, payload) do
+    with %DateTime{} = at <- parse_datetime(payload["inserted_at"] || payload[:inserted_at]),
+         earliest = Enum.min([at, DateTime.utc_now()], DateTime),
+         {:ok, value} <- Ecto.Type.cast(schema.__schema__(:type, :inserted_at), earliest) do
+      [inserted_at: value]
+    else
+      _ -> []
     end
   end
 

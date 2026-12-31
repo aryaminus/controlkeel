@@ -1,6 +1,8 @@
 defmodule ControlKeel.Project.Binding do
   @moduledoc false
 
+  require Logger
+
   alias ControlKeel.Project.Root
   alias ControlKeel.Runtime.Paths
   alias ControlKeel.Utils
@@ -9,17 +11,54 @@ defmodule ControlKeel.Project.Binding do
   @compile_source_root Path.expand("../../..", __DIR__)
 
   def read(project_root \\ File.cwd!()) do
-    path = path(project_root)
+    read_path(path(project_root), canonical_root(project_root))
+  end
 
-    with true <- File.exists?(path) || {:error, :not_found},
-         {:ok, payload} <- File.read(path),
-         {:ok, decoded} <- Jason.decode(payload),
-         :ok <- validate(decoded, canonical_root(project_root)) do
-      {:ok, decoded}
+  @doc """
+  Updates the binding of a folder that was moved. A copy, whose original still
+  has its own binding, counts as `:not_found` so that it starts its own session.
+
+  `read/1` stays strict and only reports the mismatch: the MCP permission check
+  relies on it, and must not treat a binding that doesn't match as no binding.
+  """
+  def follow_move(project_root) do
+    root = canonical_root(project_root)
+
+    with {:ok, payload} <- File.read(path(root)),
+         {:ok, binding} <- Jason.decode(payload),
+         {:error, :project_root_mismatch} <- validate(binding, root) do
+      if bound?(binding["project_root"]) do
+        {:error, :not_found}
+      else
+        with {:ok, _binding} <- write(binding, root),
+             :ok <- ensure_mcp_wrapper(root),
+             do: warn_attached(binding)
+      end
     else
-      {:error, reason} -> {:error, reason}
+      # Nothing to follow; reading the binding reports anything wrong with it.
+      _ -> :ok
     end
   end
+
+  @doc "Whether this exact folder holds a project file of its own."
+  def bound?(folder), do: File.exists?(Path.join(folder, "controlkeel/project.json"))
+
+  # Some hosts store the full path of the MCP wrapper in their own config.
+  defp warn_attached(%{"attached_agents" => agents}) when agents != %{} do
+    commands =
+      Enum.map_join(agents, "\n", fn {key, attrs} ->
+        # Claude records its own "local" scope, which attach doesn't accept.
+        scope = if attrs["scope"] in ["user", "project"], do: " --scope #{attrs["scope"]}"
+        "  controlkeel attach #{String.replace(key, "_", "-")}#{scope}"
+      end)
+
+    Logger.warning(
+      "This project was moved, and agent settings may still point to the old folder. " <>
+        "To update them, run:\n#{commands}"
+    )
+  end
+
+  defp warn_attached(_binding), do: :ok
 
   def write(attrs, project_root \\ File.cwd!()) when is_map(attrs) do
     root = canonical_root(project_root)

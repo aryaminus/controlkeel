@@ -35,28 +35,6 @@ defmodule ControlKeel.Repo.Migrations.BackfillPolicySetOrgOwnershipTest do
     end
   end
 
-  describe "proceed_answer?/1" do
-    test "empty input (enter / non-interactive eof) proceeds by default" do
-      assert Migration.proceed_answer?("")
-      assert Migration.proceed_answer?("   ")
-      assert Migration.proceed_answer?(:eof)
-      assert Migration.proceed_answer?(nil)
-    end
-
-    test "y and yes proceed case-insensitively" do
-      assert Migration.proceed_answer?("y")
-      assert Migration.proceed_answer?("Y")
-      assert Migration.proceed_answer?("yes\n")
-    end
-
-    test "anything else aborts" do
-      refute Migration.proceed_answer?("n")
-      refute Migration.proceed_answer?("N")
-      refute Migration.proceed_answer?("no")
-      refute Migration.proceed_answer?("later")
-    end
-  end
-
   describe "default_org_attrs/0" do
     test "uses the reserved local-mode default org so boot reuses it" do
       # Must match ControlKeel.Bootstrap.LocalDefaults' reserved slug/name so

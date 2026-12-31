@@ -145,6 +145,57 @@ defmodule ControlKeel.Project.LocalTest do
     assert ControlKeel.Runtime.Defaults.project_database_path(subfolder) == project_db
   end
 
+  test "a moved project keeps its session, and a copy starts its own", %{tmp_dir: tmp_dir} do
+    original = Path.join(tmp_dir, "original")
+    moved = Path.join(tmp_dir, "moved")
+    copy = Path.join(tmp_dir, "copy")
+    File.mkdir_p!(original)
+
+    assert {:ok, binding, :created} = Local.init(%{}, original)
+
+    binding
+    |> Binding.update_attached_agent("codex_cli", %{"scope" => "project"})
+    |> Binding.update_attached_agent("claude_code", %{"scope" => "local"})
+    |> Binding.write(original)
+
+    File.rename!(original, moved)
+    # Something else may use the old path again; it is not this project.
+    File.mkdir_p!(original)
+
+    # JSON commands run by other tests turn logging down for the whole VM.
+    level = Logger.level()
+    Logger.configure(level: :warning)
+    on_exit(fn -> Logger.configure(level: level) end)
+
+    {{:ok, after_move, session}, log} =
+      ExUnit.CaptureLog.with_log(fn -> Local.load(moved) end)
+
+    assert log =~ "controlkeel attach codex-cli --scope project"
+    assert log =~ ~r/controlkeel attach claude-code$/m
+    root = ControlKeel.Project.Root.resolve(moved)
+    assert session.id == binding["session_id"]
+    assert after_move["project_root"] == root
+    assert session.metadata["runtime_context"]["project_root"] == root
+    assert Jason.decode!(File.read!(Binding.path(moved)))["project_root"] == root
+    assert File.read!(Binding.mcp_wrapper_path(moved)) =~ root
+
+    File.cp_r!(moved, copy)
+
+    assert {:ok, copied, :created} = Local.init(%{}, copy)
+    assert copied["session_id"] != session.id
+    assert {:ok, _binding, still} = Local.load(moved)
+    assert still.id == session.id
+  end
+
+  test "a new project has spent nothing", %{tmp_dir: tmp_dir} do
+    root = Path.join(tmp_dir, "fresh")
+    File.mkdir_p!(root)
+
+    assert {:ok, _binding, session, _mode} = Local.load_or_bootstrap(root)
+    assert session.spent_cents == 0
+    assert session.budget_cents > 0
+  end
+
   defp restore_env(key, nil), do: System.delete_env(key)
   defp restore_env(key, value), do: System.put_env(key, value)
 end

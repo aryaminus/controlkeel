@@ -553,6 +553,33 @@ defmodule ControlKeel.Cloud.SyncTest do
       assert imported.tool == "ck_validate"
     end
 
+    test "a synced run keeps the time it was made, but never a future one" do
+      s = session!(workspace!("inv-time"), "S1")
+      now = DateTime.utc_now()
+
+      for {days, expected} <- [{-2, -2}, {3, 0}] do
+        id = "inv_TIME_#{System.unique_integer([:positive])}"
+
+        payload = %{
+          "source" => "cloud",
+          "tool" => "model",
+          "estimated_cost_cents" => 30,
+          "decision" => "allow",
+          "metadata" => %{},
+          "session_id" => s.id,
+          "inserted_at" => now |> DateTime.add(days, :day) |> DateTime.to_iso8601()
+        }
+
+        assert {:ok, %{inserted: 1}} =
+                 Sync.upsert_batch([
+                   %{"external_id" => id, "kind" => "invocation", "payload" => payload}
+                 ])
+
+        stored = Repo.get_by!(Invocation, external_id: id).inserted_at
+        assert_in_delta DateTime.diff(stored, DateTime.add(now, expected, :day)), 0, 5
+      end
+    end
+
     test "inserts a new session_event from cloud via session_external_id ref" do
       ws = workspace!("se-upsert")
       s = session!(ws, "S1")
