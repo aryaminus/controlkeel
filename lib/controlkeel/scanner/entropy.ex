@@ -172,13 +172,15 @@ defmodule ControlKeel.Scanner.Entropy do
     escaped = Regex.escape(candidate)
 
     Regex.match?(~r/\b(?:bearer|basic)\s+["']?#{escaped}/i, content) or
-      url_password?(content, escaped) or
+      url_password?(content, candidate) or
       credential_flag_value?(content, escaped) or
       credential_assignment?(content, escaped)
   end
 
   # `scheme://user:<x>@host` or `scheme://<x>@host`.
-  defp url_password?(content, escaped) do
+  # `/` is in the candidate alphabet, so the candidate may start with the `//`.
+  defp url_password?(content, candidate) do
+    escaped = candidate |> String.trim_leading("/") |> Regex.escape()
     Regex.match?(~r/:\/\/(?:[^\s\/@"']*:[^\s@"']*|[^\s\/@"']*)#{escaped}[^\s@"']*@/, content)
   end
 
