@@ -58,6 +58,18 @@ defmodule ControlKeel.Scanner.PatternsTest do
     end
   end
 
+  test "nested SQL functions and quoted keyword text are read by their structure", %{rules: rules} do
+    for sql <- ["COALESCE(NULLIF(score, 0), 1)", "COALESCE(ABS(score), 0)"] do
+      content = "~s(SELECT #{sql} FROM items WHERE id = ) <> id"
+      assert flagged?(content, rules, "security.sql_injection", %{"path" => "a.ex"}), content
+    end
+
+    for note <- [", executable=python", "foo, executable=user_input"] do
+      content = ~s|subprocess.run("ls", shell=True, env={"note": "#{note}"})|
+      refute flagged?(content, rules, "security.code_execution", %{"path" => "a.py"}), content
+    end
+  end
+
   test "detects AWS-style access keys", %{rules: rules} do
     content = ~s(export AWS_ACCESS_KEY_ID="AKIAIOSFODNN7EXAMPLE")
 
