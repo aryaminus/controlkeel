@@ -1954,6 +1954,46 @@ defmodule ControlKeel.SkillsTest do
       end
     end
 
+    @tag :tmp_dir
+    test "only Claude Code turns an allowable block into its own prompt", %{tmp_dir: tmp_dir} do
+      fake_bin = Path.join(tmp_dir, "fake-controlkeel")
+      File.write!(fake_bin, "#!/bin/sh\nprintf '%s\\n' \"$FAKE_RESULT\"\n")
+      File.chmod!(fake_bin, 0o755)
+
+      decision = fn format, mode, allow ->
+        hook = Path.join(tmp_dir, "ask-#{format}.sh")
+        File.write!(hook, Exporter.shell_gate_hook_contents(format))
+
+        result =
+          Jason.encode!(%{
+            decision: "block",
+            allow_command: allow,
+            findings: [%{decision: "block", rule_id: "demo.rule", plain_message: "Demo."}]
+          })
+
+        input = Jason.encode!(%{permission_mode: mode, tool_input: %{command: "git push"}})
+
+        {out, 0} =
+          System.cmd("sh", ["-c", ~s(printf '%s' "$1" | sh "$2"), "_", input, hook],
+            env: [{"CONTROLKEEL_BIN", fake_bin}, {"FAKE_RESULT", result}]
+          )
+
+        out |> Jason.decode!() |> get_in(["hookSpecificOutput", "permissionDecision"])
+      end
+
+      allow = "controlkeel allow 1"
+
+      for mode <- ~w(default acceptEdits auto),
+          do: assert(decision.(:claude_code, mode, allow) == "ask", mode)
+
+      # Unverified modes, and blocks nobody may allow, stay denied.
+      for mode <- ["plan", "dontAsk", "bypassPermissions", "new-mode", nil],
+          do: assert(decision.(:claude_code, mode, allow) == "deny", inspect(mode))
+
+      assert decision.(:claude_code, "default", nil) == "deny"
+      assert decision.(:claude, "default", allow) == "deny"
+    end
+
     test "roo install leaves a user's similarly named mode alone", %{tmp_dir: tmp_dir} do
       File.write!(Path.join(tmp_dir, ".roomodes"), """
       customModes:

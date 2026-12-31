@@ -1249,7 +1249,7 @@ defmodule ControlKeel.Skills.Exporter do
   @doc false
   def claude_plugin_hook_scripts do
     [
-      {"ck-validate-shell.sh", &shell_gate_hook_contents/0},
+      {"ck-validate-shell.sh", fn -> shell_gate_hook_contents(:claude_code) end},
       {"ck-validate-write.sh", &claude_plugin_validate_write_hook_contents/0},
       {"ck-user-prompt-submit.sh", &claude_plugin_user_prompt_submit_hook_contents/0},
       {"ck-stop.sh", &stop_hook_contents/0},
@@ -1434,10 +1434,45 @@ defmodule ControlKeel.Skills.Exporter do
   the agent rather than the person, and an unreachable ControlKeel is
   mentioned once per host session instead of on every command.
 
-  `format` is `:claude` (Claude Code, Codex, Devin, Antigravity), `:cursor`,
-  or `:copilot`, matching each host's hook reply shape.
+  `format` is `:claude` (Codex, Devin), `:claude_code`, `:cursor`, `:copilot` or
+  `:antigravity`, matching each host's hook reply shape.
+
+  In Claude Code, a block that a person may allow becomes Claude Code's own
+  permission prompt, so they can answer it in the session. The agent can't answer
+  that prompt, and an allow rule doesn't skip it. Modes where that isn't
+  established keep the denial, and so do hosts that share the `:claude` format.
   """
-  def shell_gate_hook_contents(format \\ :claude) do
+  def shell_gate_hook_contents(format \\ :claude)
+
+  def shell_gate_hook_contents(:claude_code), do: shell_gate_hook(:claude, claude_code_ask())
+  def shell_gate_hook_contents(format), do: shell_gate_hook(format, "")
+
+  defp claude_code_ask do
+    ask =
+      ~S|{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":$r}}|
+
+    """
+          ck_mode=""
+          if command -v jq >/dev/null 2>&1; then
+            ck_mode=$(printf '%s' "$input" | jq -r '.permission_mode // empty' 2>/dev/null)
+          elif command -v python3 >/dev/null 2>&1; then
+            ck_mode=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('permission_mode') or '')" 2>/dev/null)
+          fi
+          case "$ck_allow:$ck_mode" in
+            ?*:default|?*:acceptEdits|?*:auto)
+              ck_message="ControlKeel flagged this command (${ck_deny_reason}) Approve only if you have read it and expect it."
+              if command -v jq >/dev/null 2>&1; then
+                jq -cn --arg r "$ck_message" '#{ask}'
+              else
+                python3 -c 'import sys,json; print(sys.argv[1].replace("$r", json.dumps(sys.argv[2])))' '#{ask}' "$ck_message"
+              fi
+              exit 0
+              ;;
+          esac
+    """
+  end
+
+  defp shell_gate_hook(format, ask) do
     deny_template =
       case format do
         :claude ->
@@ -1530,6 +1565,7 @@ defmodule ControlKeel.Skills.Exporter do
         ck_allow=$(printf '%s' "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('data') or d; print(d.get('allow_command') or '')" 2>/dev/null)
       fi
       if [ -n "$ck_deny_reason" ]; then
+    #{ask}
         ck_next="Do not reword it to get past this check. If it is really needed, ask the user to run it themselves."
         if [ -n "$ck_allow" ]; then
           ck_next="Do not reword it to get past this check. If this is a false positive, ask the user to run '${ck_allow}' in their own terminal, then retry the same command."
