@@ -1458,6 +1458,12 @@ defmodule ControlKeel.Skills.Exporter do
           elif command -v python3 >/dev/null 2>&1; then
             ck_mode=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('permission_mode') or '')" 2>/dev/null)
           fi
+          # Cursor and Copilot also run Claude's hooks, and Cursor runs the command
+          # when a hook asks. Only Claude Code itself may get the question.
+          if [ "${CLAUDECODE:-}" != "1" ] || [ -n "${CURSOR_VERSION:-}" ] ||
+             printf '%s' "$input" | grep -q '"cursor_version"'; then
+            ck_mode=""
+          fi
           case "$ck_allow:$ck_mode" in
             ?*:default|?*:acceptEdits|?*:auto)
               ck_message="ControlKeel flagged this command (${ck_deny_reason}) Approve only if you have read it and expect it."
