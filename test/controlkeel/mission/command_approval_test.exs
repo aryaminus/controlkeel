@@ -157,6 +157,36 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
     assert Enum.any?(still_blocked, &(&1.metadata["kind"] == "code"))
   end
 
+  test "an earlier finding for a rule that can't be allowed stays blocked", %{session: session} do
+    {row, _finding} = blocked(session, @command)
+
+    {:ok, workflow} =
+      Mission.create_finding(%{
+        title: "Workflow",
+        severity: "high",
+        category: "security",
+        rule_id: "security.workflow.unsupported_authorization_claim",
+        plain_message: "Not allowable",
+        status: "blocked",
+        session_id: session.id,
+        metadata: %{"kind" => "shell", "content_sha256" => row.content_sha256}
+      })
+
+    row |> Ecto.Changeset.change(finding_ids: [workflow.id | row.finding_ids]) |> Repo.update!()
+    {:ok, _} = allow(session, @command)
+
+    assert Mission.get_finding(workflow.id).status == "blocked"
+  end
+
+  test "a missing baseline pack keeps the block", %{session: session} do
+    key = {ControlKeel.Policy.PackLoader, :packs}
+    packs = ControlKeel.Policy.PackLoader.all_packs()
+    on_exit(fn -> :persistent_term.put(key, packs) end)
+    :persistent_term.put(key, Map.delete(packs, "baseline"))
+
+    assert %{"decision" => "block", "allow_command" => nil} = validate(session, "rm -rf /")
+  end
+
   test "text about the command isn't blocked", %{session: session} do
     assert validate(session, "echo 'see controlkeel allow <finding-id>'")["decision"] == "allow"
   end

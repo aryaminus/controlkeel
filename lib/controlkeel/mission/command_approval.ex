@@ -43,7 +43,7 @@ defmodule ControlKeel.Mission.CommandApproval do
   def allowable?([]), do: false
 
   def allowable?(rule_ids) do
-    baseline = "baseline" |> PackLoader.load!() |> MapSet.new(& &1.id)
+    baseline = MapSet.new(baseline_rules(), & &1.id)
     Enum.all?(rule_ids, &MapSet.member?(baseline, &1))
   end
 
@@ -92,7 +92,7 @@ defmodule ControlKeel.Mission.CommandApproval do
 
   @doc "What each rule says, from the policy pack rather than the finding."
   def explain(%__MODULE__{rule_ids: rule_ids}) do
-    for rule <- PackLoader.load!("baseline"), rule.id in rule_ids do
+    for rule <- baseline_rules(), rule.id in rule_ids do
       "#{rule.id}: #{rule.plain_message}"
     end
   end
@@ -145,11 +145,12 @@ defmodule ControlKeel.Mission.CommandApproval do
   end
 
   # Only the findings recorded when this command was blocked. Others can share its
-  # hash: the same text checked as code, or one filed by an agent.
+  # hash: the same text checked as code, or one filed by an agent. An earlier
+  # block can also have had rules that this permission doesn't cover.
   defp approve_findings(approval, approved_by) do
     approval.session_id
     |> Mission.list_session_findings(%{status: "blocked"})
-    |> Enum.filter(&(&1.id in approval.finding_ids))
+    |> Enum.filter(&(&1.id in approval.finding_ids and &1.rule_id in approval.rule_ids))
     |> Enum.reduce_while(:ok, fn finding, :ok ->
       opts = [actor_source: "terminal", actor_identifier: approved_by, reason: "command allowed"]
 
@@ -177,6 +178,15 @@ defmodule ControlKeel.Mission.CommandApproval do
       true
     else
       _ -> false
+    end
+  end
+
+  # Without the pack nothing can be allowed. It must not raise: that would lose
+  # the block, and the hook lets commands through when validation fails.
+  defp baseline_rules do
+    case PackLoader.load("baseline") do
+      {:ok, rules} -> rules
+      {:error, _reason} -> []
     end
   end
 
