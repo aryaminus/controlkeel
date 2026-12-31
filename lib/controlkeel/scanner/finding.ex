@@ -39,12 +39,15 @@ defmodule ControlKeel.Scanner.Finding do
   def redact(nil), do: nil
   def redact(""), do: nil
   def redact(value) when not is_binary(value), do: nil
-  def redact(value) when byte_size(value) <= 12, do: "[redacted]"
 
+  # By character: cutting by byte can split one, and the result is then not
+  # valid text, so the finding can't be encoded or stored.
   def redact(value) do
-    prefix = binary_part(value, 0, 4)
-    suffix = binary_part(value, byte_size(value) - 4, 4)
-    prefix <> "..." <> suffix
+    if String.length(value) <= 12 do
+      "[redacted]"
+    else
+      String.slice(value, 0, 4) <> "..." <> String.slice(value, -4, 4)
+    end
   end
 
   def to_map(%__MODULE__{} = finding) do

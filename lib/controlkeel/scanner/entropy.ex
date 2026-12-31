@@ -50,24 +50,118 @@ defmodule ControlKeel.Scanner.Entropy do
   end
 
   defp benign_code_or_path_token?(content, candidate) do
-    identifier_with_optional_arity?(candidate) or
-      migration_path?(content, candidate) or
+    migration_path?(content, candidate) or
       url_path_fragment?(content, candidate) or
-      plain_path_value?(content, candidate)
+      plain_path_value?(content, candidate) or
+      ordinary_name?(content, candidate) or
+      git_revision?(content, candidate)
+  end
+
+  # Names people and tools write: `MAX_UPLOAD_BYTES=209715200`,
+  # `--max-diagnostics=100`, `acme-embed-2B-q8_0`, `agent-<hex>` under a local
+  # path. Judged piece by piece, because a long name has high entropy as a whole
+  # while a secret has a long random run in it.
+  # UUIDs name things too: sessions, builds, records.
+  @uuid ~r/(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z])/i
+
+  defp ordinary_name?(content, candidate) do
+    {names, ids} =
+      @uuid
+      |> Regex.replace(candidate, "uuid")
+      |> String.split(["/", "-", "_", ".", "=", "+"], trim: true)
+      |> Enum.split_with(&ordinary_piece?/1)
+
+    {words, mixed} = Enum.split_with(names, &Regex.match?(~r/^(?:[A-Za-z]+|\d+)$/, &1))
+
+    length(mixed) <= length(words) + 1 and
+      (ids == [] or short_id?(words, ids) or file_ids?(content, candidate, ids) or
+         public_node_id?(candidate)) and
+      not credential_value?(content, candidate)
+  end
+
+  # A word, a number, or a short mix with one number in it (`q8`, `E2B`). A
+  # longer mix must read as words (`SQLite3MultipleCiphers`): random text
+  # switches between cases and digits every one or two characters.
+  defp ordinary_piece?(piece) do
+    runs = Regex.scan(~r/[A-Z]?[a-z]+|[A-Z]+|\d+/, piece)
+    numbers = Enum.count(runs, fn [run] -> run =~ ~r/^\d/ end)
+    readable? = byte_size(piece) >= 3 * length(runs)
+
+    cond do
+      byte_size(piece) <= 4 -> true
+      numbers > 1 -> false
+      piece =~ ~r/^(?:[a-z]+|[A-Z]+|\d+)$/ -> true
+      piece =~ ~r/[a-z]/ and piece =~ ~r/[A-Z]/ -> readable? or byte_size(piece) <= 6
+      true -> byte_size(piece) <= 12
+    end
+  end
+
+  # One abbreviated hash at the end of a name (`dependabot/npm/dev-tools-9590037cbf`).
+  defp short_id?(words, ids) do
+    length(words) >= 3 and match?([_], ids) and hd(ids) =~ ~r/^[0-9a-f]{5,12}$/
+  end
+
+  # Lowercase hex in a file name or a local path: a build hash, a digest or a
+  # task directory. The same hex by itself, or in a URL path, still counts.
+  defp file_ids?(content, candidate, ids) do
+    {_name, value} = split_name(candidate)
+
+    Enum.all?(ids, &(&1 =~ ~r/^[0-9a-f]{5,64}$/)) and
+      (local_path?(content, value) or built_file?(content, candidate))
+  end
+
+  defp built_file?(content, candidate) do
+    Regex.match?(
+      ~r/#{Regex.escape(candidate)}\.(?:m?js|css|map|json|html|png|svg|woff2?|ttf|wasm|md|txt|log|patch|diff)\b/,
+      content
+    )
+  end
+
+  # GitHub's node ids (`PRRT_kwDO...`) are public names for issues, pull
+  # requests and comments, and don't grant anything.
+  defp public_node_id?(candidate) do
+    {_name, value} = split_name(candidate)
+    Regex.match?(~r/^[A-Z][A-Za-z]{0,5}_kwDO[A-Za-z0-9_-]{4,32}$/, value)
+  end
+
+  # A full commit id handed to a Git command that reads or moves to a revision.
+  defp git_revision?(content, candidate) do
+    Regex.match?(~r/^[0-9a-f]{40}$/, candidate) and
+      Regex.match?(
+        ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{candidate}(?![0-9A-Za-z@])/,
+        content
+      ) and
+      not credential_value?(content, candidate)
+  end
+
+  # The value sits where a credential goes: after `Bearer`, in a credential flag
+  # or in a credential-named key. A number of tokens is not a token.
+  defp credential_value?(content, candidate) do
+    {name, value} = split_name(candidate)
+
+    not (is_binary(name) and token_count?(name, value)) and
+      ((is_binary(name) and credential_name?(name)) or credential_context?(content, candidate))
+  end
+
+  defp token_count?(name, value) do
+    Regex.match?(~r/tokens$/i, name) and Regex.match?(~r/^\d{1,9}$/, value)
   end
 
   # The candidate may carry a `NAME=` or `--flag=` prefix, since `=` and `-` are
   # in the candidate alphabet. Judge the name and the path value separately.
   defp plain_path_value?(content, candidate) do
-    {name, value} =
-      case Regex.run(~r/^((?:--?)?[A-Za-z_][A-Za-z0-9_-]*)=(.+)$/, candidate) do
-        [_, name, value] -> {name, value}
-        _ -> {nil, candidate}
-      end
+    {name, value} = split_name(candidate)
 
     (word_path?(value) or file_path?(content, candidate, value)) and
       not (is_binary(name) and credential_name?(name)) and
       not credential_context?(content, candidate)
+  end
+
+  defp split_name(candidate) do
+    case Regex.run(~r/^((?:--?)?[A-Za-z_][A-Za-z0-9_-]*)=(.+)$/, candidate) do
+      [_, name, value] -> {name, value}
+      _ -> {nil, candidate}
+    end
   end
 
   # The candidate is an auth scheme value (`Bearer <x>`) or is assigned to a
@@ -78,8 +172,16 @@ defmodule ControlKeel.Scanner.Entropy do
     escaped = Regex.escape(candidate)
 
     Regex.match?(~r/\b(?:bearer|basic)\s+["']?#{escaped}/i, content) or
+      url_password?(content, candidate) or
       credential_flag_value?(content, escaped) or
       credential_assignment?(content, escaped)
+  end
+
+  # `scheme://user:<x>@host` or `scheme://<x>@host`.
+  # `/` is in the candidate alphabet, so the candidate may start with the `//`.
+  defp url_password?(content, candidate) do
+    escaped = candidate |> String.trim_leading("/") |> Regex.escape()
+    Regex.match?(~r/:\/\/(?:[^\s\/@"']*:[^\s@"']*|[^\s\/@"']*)#{escaped}[^\s@"']*@/, content)
   end
 
   # `GITHUB_TOKEN=<x>` or `"secret": "<x>"`, but not `PASSWORD_FILE=<path>`.
@@ -150,13 +252,14 @@ defmodule ControlKeel.Scanner.Entropy do
       local_path?(content, value)
   end
 
-  # The word holding the path starts with `/`, `~/`, `./` or `../`. Takes the
+  # The word holding the path starts with `/`, `~/`, `./`, `../` or a hidden
+  # directory (`.git/`). Takes the
   # value without its `NAME=` or `--flag=` prefix, because words split at `=`.
   defp local_path?(content, value) do
     content
     |> String.split(~r/[\s"'=]+/, trim: true)
     |> Enum.any?(fn word ->
-      String.contains?(word, value) and Regex.match?(~r/^(?:~|\.{1,2})?\//, word)
+      String.contains?(word, value) and Regex.match?(~r/^(?:~|\.{1,2}|\.[a-z]+)?\//, word)
     end)
   end
 
@@ -173,10 +276,6 @@ defmodule ControlKeel.Scanner.Entropy do
       candidate
     ) and
       String.contains?(content, candidate <> ".exs")
-  end
-
-  defp identifier_with_optional_arity?(candidate) do
-    Regex.match?(~r/^[a-z][a-z0-9_]*(?:\/\d+)?$/, candidate)
   end
 
   defp url_path_fragment?(content, candidate) do
