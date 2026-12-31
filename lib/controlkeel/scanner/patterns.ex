@@ -18,10 +18,14 @@ defmodule ControlKeel.Scanner.Patterns do
 
   # `path_pattern` limits a language-specific rule to files of that language.
   # Without a path the language is unknown, so the rule stays quiet.
+  # Windows separators are normalized, so patterns only need `/`.
   defp applies_to_path?(%{"path_pattern" => pattern}, input) do
     case Map.get(input, "path") do
-      path when is_binary(path) -> Regex.match?(Regex.compile!(pattern), path)
-      _ -> false
+      path when is_binary(path) ->
+        Regex.match?(Regex.compile!(pattern), String.replace(path, "\\", "/"))
+
+      _ ->
+        false
     end
   end
 

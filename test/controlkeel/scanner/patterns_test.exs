@@ -40,7 +40,13 @@ defmodule ControlKeel.Scanner.PatternsTest do
     end
 
     test "unpinned requirements are found on any line", %{rules: rules} do
-      for path <- ["requirements.txt", "app/requirements-dev.txt", "requirements/base.in"],
+      for path <- [
+            "requirements.txt",
+            "app/requirements-dev.txt",
+            "requirements/base.in",
+            "C:\\repo\\requirements.txt",
+            "requirements\\base.in"
+          ],
           line <- ["requests>=2.0", "requests", "requests[socks] > 2", "requests  # http"] do
         findings = Patterns.detect("flask==3.0.0\n#{line}\n", %{"path" => path}, rules)
         assert Enum.any?(findings, &(&1.rule_id == @python)), "#{path}: #{line}"

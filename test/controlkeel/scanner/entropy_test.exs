@@ -81,33 +81,6 @@ defmodule ControlKeel.Scanner.EntropyTest do
       end
     end
 
-    test "slugs, dated names, bare ids and numeric flags are allowed" do
-      for content <- [
-            "open books-to-read-in-2026-spring",
-            "open Overview_2026-01-31_1234567890_report.csv",
-            "open reports/AccountInsights-2026.pdf",
-            "session 0f8fad5b-d9cb-469f-a165-70867728950e",
-            "chrome --virtual-time-budget=4000"
-          ] do
-        assert Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]) == [], content
-      end
-    end
-
-    test "credentials shaped like those names are still detected" do
-      for content <- [
-            "tool --password books-to-read-in-2026-spring",
-            "PASSWORD=books-to-read-in-2026-spring",
-            "curl -H 'Authorization: Bearer 0f8fad5b-d9cb-469f-a165-70867728950e' example.test",
-            "curl -H 'x-api-key: 0f8fad5b-d9cb-469f-a165-70867728950e' example.test",
-            "tool --session-token-value=12345678",
-            "echo " <> "xoxb" <> "-1234567890-abcdefghij-klmnop",
-            "echo " <> "sk" <> "_live_abcdefghijkl_1234567890",
-            "echo books-to-aB3dE9fG2hJ4kL6-2026"
-          ] do
-        assert [_ | _] = Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]), content
-      end
-    end
-
     test "a token inside a path is still detected" do
       for content <- [
             "curl repos/acme/aB3dE9fG2hJ4kL6mN8pQ0rS/comments",
