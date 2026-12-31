@@ -2522,7 +2522,7 @@ defmodule ControlKeel.CLI do
     if native_attach_skipped?(options) do
       []
     else
-      case Skills.install("claude-standalone", project_root,
+      case install_native("claude-standalone", project_root,
              scope: attach_scope("claude-code", options)
            ) do
         {:ok, %{destination: destination, agent_destination: agent_destination} = result} ->
@@ -2554,7 +2554,7 @@ defmodule ControlKeel.CLI do
     if native_attach_skipped?(options) do
       []
     else
-      case Skills.install("cline-native", project_root, scope: attach_scope("cline", options)) do
+      case install_native("cline-native", project_root, scope: attach_scope("cline", options)) do
         {:ok, %{destination: destination} = result} ->
           [
             "Installed Cline skills at #{destination}."
@@ -2579,7 +2579,7 @@ defmodule ControlKeel.CLI do
     if native_attach_skipped?(options) do
       []
     else
-      case Skills.install("goose-native", project_root, scope: "project") do
+      case install_native("goose-native", project_root, scope: "project") do
         {:ok, %{destination: destination} = result} ->
           [
             "Installed Goose project hints at #{destination}."
@@ -2625,7 +2625,7 @@ defmodule ControlKeel.CLI do
           "continue" => "continue-native"
         }[agent]
 
-      case Skills.install(target, project_root, scope: "project") do
+      case install_native(target, project_root, scope: "project") do
         {:ok, %{destination: destination}} ->
           [
             "Prepared native companion files for #{display_attach_agent(agent)}.",
@@ -2645,6 +2645,15 @@ defmodule ControlKeel.CLI do
   end
 
   def native_attach_lines(_agent, _project_root, _options), do: []
+
+  # A config the user has to fix must fail the attach. Shown as one more line of
+  # a successful run, it would hide that nothing was installed.
+  defp install_native(target, project_root, opts) do
+    case Skills.install(target, project_root, opts) do
+      {:error, message} when is_binary(message) -> raise UserConfig.Error, message
+      result -> result
+    end
+  end
 
   def native_attach_skipped?(options) when is_list(options) do
     Keyword.get(options, :mcp_only, false) or Keyword.get(options, :no_native, false)

@@ -977,7 +977,6 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
           # A bundle also holds copies of the user's own skills; the skill
           # manifest below knows which ones are ControlKeel's.
           not String.starts_with?(relative, [".agents/skills/", ".claude/skills/"]),
-          others == %{} or not String.starts_with?(relative, ".agents/"),
           path = Path.join(root, relative),
           unchanged_copy?(path, Path.join(dir, relative)),
           File.rm(path) == :ok do
@@ -1020,7 +1019,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
           []
 
         # The project's `.mcp.json` is shared by several hosts and goes last.
-        Path.basename(relative) == "mcp.json" ->
+        Path.basename(relative) in ["mcp.json", "mcp_config.json"] ->
           cleanup_json_mcp_file(path, "controlkeel")
 
         Path.basename(relative) == "hooks.json" ->

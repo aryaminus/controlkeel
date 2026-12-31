@@ -48,6 +48,13 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert vscode |> File.read!() =~ "controlkeel"
   end
 
+  test "an edited plugin file survives once its install is recorded", %{root: root} do
+    assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
+    hooks = write!(root, ".cursor-plugin/hooks/hooks.json", ~s({"hooks":{}}))
+    assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
+    assert File.read!(hooks) == ~s({"hooks":{}})
+  end
+
   test "a generated file is refreshed only while it is unedited", %{root: root} do
     assert {:ok, _} = Skills.install("warp-native", root, scope: "project")
     readme = Path.join(root, ".warp/README.md")

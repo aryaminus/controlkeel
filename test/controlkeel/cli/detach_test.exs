@@ -12,7 +12,19 @@ defmodule ControlKeel.CLI.DetachTest do
     tmp = Path.join(System.tmp_dir!(), "ck-detach-#{System.unique_integer([:positive])}")
     File.rm_rf!(tmp)
     File.mkdir_p!(tmp)
-    on_exit(fn -> File.rm_rf!(tmp) end)
+
+    # Attaching some hosts also writes their global config. Keep that away from
+    # the home folder of whoever runs the tests.
+    previous_home = System.get_env("CONTROLKEEL_HOME")
+    System.put_env("CONTROLKEEL_HOME", Path.join(tmp, "home"))
+
+    on_exit(fn ->
+      if previous_home,
+        do: System.put_env("CONTROLKEEL_HOME", previous_home),
+        else: System.delete_env("CONTROLKEEL_HOME")
+
+      File.rm_rf!(tmp)
+    end)
 
     {:ok, binding, _session, _state} = Local.load_or_bootstrap(tmp)
     {:ok, tmp: tmp, binding: binding}
@@ -314,7 +326,9 @@ defmodule ControlKeel.CLI.DetachTest do
       ".agents/skills/team/SKILL.md" => "---\nname: team\ndescription: Ours\n---\n\nMine.\n",
       ".vscode/mcp.json" => ~s({"servers":{"mine":{"command":"x"}}}),
       ".github/mcp.json" => ~s({"mcpServers":{"mine":{"command":"x"}}}),
-      ".cursor/hooks.json" => ~s({"version":1,"hooks":{"stop":[{"command":"./mine.sh"}]}})
+      ".cursor/hooks.json" => ~s({"version":1,"hooks":{"stop":[{"command":"./mine.sh"}]}}),
+      ".agents/hooks.json" => ~s({"mine":{"Stop":[]}}),
+      ".agents/mcp_config.json" => ~s({"mcpServers":{"mine":{"command":"x"}}})
     }
 
     for {path, body} <- originals do
@@ -324,13 +338,13 @@ defmodule ControlKeel.CLI.DetachTest do
     end
 
     capture_io(fn ->
-      for agent <- ["cursor", "copilot"] do
+      for agent <- ["antigravity-cli", "cursor", "copilot"] do
         parsed = %{command: :attach, args: [agent], options: %{project_root: tmp}}
         assert 0 == CLI.execute(parsed, project_root: tmp)
       end
     end)
 
-    for agent <- ["cursor", "copilot"], do: run_detach(tmp, agent)
+    for agent <- ["antigravity-cli", "cursor", "copilot"], do: run_detach(tmp, agent)
 
     refute File.exists?(Path.join(tmp, ".cursor-plugin"))
 
@@ -344,6 +358,21 @@ defmodule ControlKeel.CLI.DetachTest do
         assert remaining == body
       end
     end
+  end
+
+  test "attach fails when a project config cannot be merged", %{tmp: tmp} do
+    path = Path.join(tmp, ".cursor/hooks.json")
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, "{ // mine\n}")
+    parsed = %{command: :attach, args: ["cursor"], options: %{project_root: tmp}}
+
+    output =
+      capture_io(:stderr, fn ->
+        capture_io(fn -> assert 1 == CLI.execute(parsed, project_root: tmp) end)
+      end)
+
+    assert output =~ "left unchanged"
+    assert File.read!(path) == "{ // mine\n}"
   end
 
   test "detaching an agent that was never attached reports a clear error", %{tmp: tmp} do

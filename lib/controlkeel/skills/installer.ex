@@ -47,9 +47,26 @@ defmodule ControlKeel.Skills.Installer do
 
   @doc "Removes ControlKeel's entries from a hooks file it was merged into."
   def remove_managed_hooks(path, script_prefix) do
-    if File.exists?(path), do: merge_hooks_json!(%{}, path, script_prefix)
+    config = UserConfig.read_map!(path)
+
+    cond do
+      # Antigravity keeps ControlKeel's hooks under a key of their own.
+      Map.has_key?(config, "controlkeel-governance") ->
+        case Map.delete(config, "controlkeel-governance") do
+          rest when rest == %{} -> File.rm!(path)
+          rest -> File.write!(path, Jason.encode!(rest, pretty: true) <> "\n")
+        end
+
+      Map.has_key?(config, "hooks") ->
+        merge_hooks_json!(%{}, path, script_prefix)
+
+      true ->
+        :ok
+    end
+
     :ok
   rescue
+    # Not readable as JSON, so nothing was ever merged into it.
     UserConfig.Error -> :ok
   end
 
@@ -622,9 +639,12 @@ defmodule ControlKeel.Skills.Installer do
       source = Path.join(plan.output_dir, ".cursor-plugin")
       destination = Path.join(project_root, ".cursor-plugin")
 
-      # A plugin that names itself ControlKeel is ours, including one installed
-      # before installs were recorded, so its files are replaced.
-      if ck_plugin?(dest_plugin_json), do: remove_counterparts(source, destination)
+      # A ControlKeel plugin from before installs were recorded: replace it once,
+      # as those releases did. From then on the record protects edited files.
+      if ck_plugin?(dest_plugin_json) and
+           not InstalledFiles.recorded?(source, dest_plugin_json),
+         do: remove_counterparts(source, destination)
+
       copy_tree_contents(source, destination)
     end
 
@@ -1504,13 +1524,7 @@ defmodule ControlKeel.Skills.Installer do
   defp replace_json_keys!(source_path, destination_path) do
     source = source_path |> File.read!() |> Jason.decode!()
 
-    existing =
-      with {:ok, contents} <- File.read(destination_path),
-           {:ok, %{} = decoded} <- Jason.decode(contents) do
-        decoded
-      else
-        _ -> %{}
-      end
+    existing = UserConfig.read_map!(destination_path)
 
     File.mkdir_p!(Path.dirname(destination_path))
 
