@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.56 — 2026-12-31
+
+### What's changed
+
+- fix(hooks): read the CLI's real reply so gates and warnings work (#405)
+
 ## v0.4.55 — 2026-12-31
 
 ### What's changed
