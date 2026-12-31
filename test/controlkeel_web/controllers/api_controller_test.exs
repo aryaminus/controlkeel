@@ -1450,23 +1450,13 @@ defmodule ControlKeelWeb.ApiControllerTest do
       assert String.starts_with?(csv, "session_id,")
     end
 
-    test "returns PDF audit log when format=pdf", %{conn: conn} do
-      previous_renderer = Application.get_env(:controlkeel, :pdf_renderer)
-      Application.put_env(:controlkeel, :pdf_renderer, ControlKeel.TestSupport.FakePdfRenderer)
-
-      on_exit(fn ->
-        if previous_renderer do
-          Application.put_env(:controlkeel, :pdf_renderer, previous_renderer)
-        else
-          Application.delete_env(:controlkeel, :pdf_renderer)
-        end
-      end)
-
+    test "returns an HTML report when format=html", %{conn: conn} do
       session = session_fixture()
 
-      conn = get(conn, ~p"/api/v1/sessions/#{session.id}/audit-log?format=pdf")
-      assert get_resp_header(conn, "content-type") |> hd() =~ "application/pdf"
-      assert response(conn, 200) =~ "%PDF-FAKE"
+      conn = get(conn, ~p"/api/v1/sessions/#{session.id}/audit-log?format=html")
+      assert get_resp_header(conn, "content-type") |> hd() =~ "text/html"
+      assert get_resp_header(conn, "content-disposition") |> hd() =~ "attachment"
+      assert response(conn, 200) =~ "ControlKeel Audit Report"
     end
 
     test "returns 404 for unknown session", %{conn: conn} do

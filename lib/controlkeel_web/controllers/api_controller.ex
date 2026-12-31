@@ -821,21 +821,16 @@ defmodule ControlKeelWeb.ApiController do
 
     with :ok <- authorize_session_access(conn, session_id, audit_scope_for(format)) do
       case format do
-        "pdf" ->
-          case Platform.export_audit_log(String.to_integer(session_id), "pdf") do
+        "html" ->
+          case Platform.export_audit_log(String.to_integer(session_id), "html") do
             {:ok, %{payload: payload}} ->
               conn
-              |> put_resp_content_type("application/pdf")
+              |> put_resp_content_type("text/html")
               |> put_resp_header(
                 "content-disposition",
-                "attachment; filename=\"audit-log-#{session_id}.pdf\""
+                "attachment; filename=\"audit-log-#{session_id}.html\""
               )
               |> send_resp(200, payload)
-
-            {:error, :renderer_unavailable} ->
-              conn
-              |> put_status(:unprocessable_entity)
-              |> json(%{error: "pdf_export_unavailable"})
 
             {:error, :not_found} ->
               conn |> put_status(:not_found) |> json(%{error: "session not found"})
@@ -2474,7 +2469,7 @@ defmodule ControlKeelWeb.ApiController do
     end
   end
 
-  defp audit_scope_for("pdf"), do: "audit:export"
+  defp audit_scope_for("html"), do: "audit:export"
   defp audit_scope_for("csv"), do: "audit:read"
   defp audit_scope_for(_format), do: "audit:read"
 end

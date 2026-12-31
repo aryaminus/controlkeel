@@ -10,21 +10,6 @@ defmodule ControlKeel.PlatformTest do
   alias ControlKeel.Repo
   alias ControlKeel.Scanner.FastPath
 
-  setup do
-    previous_renderer = Application.get_env(:controlkeel, :pdf_renderer)
-    Application.put_env(:controlkeel, :pdf_renderer, ControlKeel.TestSupport.FakePdfRenderer)
-
-    on_exit(fn ->
-      if previous_renderer do
-        Application.put_env(:controlkeel, :pdf_renderer, previous_renderer)
-      else
-        Application.delete_env(:controlkeel, :pdf_renderer)
-      end
-    end)
-
-    :ok
-  end
-
   test "creates, authenticates, and rotates service accounts" do
     workspace = workspace_fixture()
 
@@ -281,7 +266,7 @@ defmodule ControlKeel.PlatformTest do
     end
   end
 
-  test "exports audit logs and persists pdf export metadata" do
+  test "exports audit logs as json, csv and html" do
     session = session_fixture()
     _finding = finding_fixture(%{session: session})
 
@@ -297,12 +282,11 @@ defmodule ControlKeel.PlatformTest do
     assert csv_export.format == "csv"
     assert csv_payload =~ "session_id,session_title"
 
-    assert {:ok, %{export: pdf_export, payload: pdf_payload}} =
-             Platform.export_audit_log(session.id, "pdf")
+    assert {:ok, %{export: html_export, payload: html_payload}} =
+             Platform.export_audit_log(session.id, "html")
 
-    assert pdf_export.format == "pdf"
-    assert pdf_export.artifact_path_or_ref
-    assert pdf_payload =~ "%PDF-FAKE"
+    assert html_export.format == "html"
+    assert html_payload =~ "ControlKeel Audit Report"
   end
 
   test "export records an audit.exported timeline event and lists exports newest first" do

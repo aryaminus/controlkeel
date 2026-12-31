@@ -13,14 +13,6 @@ defmodule ControlKeel.Runtime do
   def placement(surface), do: Mode.placement(mode(), surface)
   def placement_map, do: Mode.placement_map(mode())
 
-  def pdf_renderer do
-    case Application.get_env(:controlkeel, :pdf_renderer, :chromic) do
-      :chromic -> ControlKeel.AuditExports.Renderer.Chromic
-      module when is_atom(module) -> module
-      _ -> ControlKeel.AuditExports.Renderer.Chromic
-    end
-  end
-
   def cloud_repo_enabled? do
     remote?() and cloud_repo_url_configured?()
   end

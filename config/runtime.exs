@@ -199,16 +199,6 @@ if strategy_env = System.get_env("CONTROLKEEL_MEMORY_RETRIEVAL_STRATEGY") do
   config :controlkeel, :memory_retrieval_strategy, retrieval_strategy
 end
 
-if pdf_renderer = System.get_env("CONTROLKEEL_PDF_RENDERER") do
-  renderer =
-    case pdf_renderer do
-      "chromic" -> :chromic
-      _ -> :chromic
-    end
-
-  config :controlkeel, :pdf_renderer, renderer
-end
-
 if token = System.get_env("CONTROLKEEL_API_TOKEN") do
   config :controlkeel, :api_token, token
 end
