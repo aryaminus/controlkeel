@@ -28,7 +28,9 @@ defmodule ControlKeel.MCP.AskPerson do
   def supported?(%{"capabilities" => %{"elicitation" => modes}} = params) when is_map(modes) do
     host = params |> get_in(["clientInfo", "name"]) |> to_string() |> String.downcase()
 
-    (modes == %{} or is_map_key(modes, "form")) and
+    # Dates compare as text. Earlier protocol versions have no way to ask.
+    to_string(params["protocolVersion"]) >= "2025-06-18" and
+      (modes == %{} or is_map_key(modes, "form")) and
       not String.contains?(host, "copilot") and
       Enum.any?(@hosts, &String.contains?(host, &1))
   end

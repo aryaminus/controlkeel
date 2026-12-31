@@ -122,7 +122,11 @@ defmodule ControlKeel.MCP.AskPersonTest do
 
   test "only hosts that put the question to a person get the tool" do
     params = fn name, capabilities ->
-      %{"clientInfo" => %{"name" => name}, "capabilities" => capabilities}
+      %{
+        "clientInfo" => %{"name" => name},
+        "capabilities" => capabilities,
+        "protocolVersion" => "2025-06-18"
+      }
     end
 
     for name <- ["claude-code", "codex-mcp-client", "cursor-vscode", "Visual Studio Code"],
@@ -132,6 +136,9 @@ defmodule ControlKeel.MCP.AskPersonTest do
     refute AskPerson.supported?(params.("opencode", %{"elicitation" => %{}}))
     refute AskPerson.supported?(params.("unknown", %{"elicitation" => %{}}))
     refute AskPerson.supported?(params.("claude-code", %{}))
+
+    old = %{params.("claude-code", %{"elicitation" => %{}}) | "protocolVersion" => "2025-03-26"}
+    refute AskPerson.supported?(old)
     refute AskPerson.supported?(params.("claude-code", %{"elicitation" => %{"url" => %{}}}))
   end
 
