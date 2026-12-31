@@ -129,6 +129,7 @@ defmodule ControlKeel.MCP.AskPersonTest do
         do: assert(AskPerson.supported?(params.(name, %{"elicitation" => %{}})), name)
 
     refute AskPerson.supported?(params.("github-copilot-cli", %{"elicitation" => %{}}))
+    refute AskPerson.supported?(params.("opencode", %{"elicitation" => %{}}))
     refute AskPerson.supported?(params.("unknown", %{"elicitation" => %{}}))
     refute AskPerson.supported?(params.("claude-code", %{}))
     refute AskPerson.supported?(params.("claude-code", %{"elicitation" => %{"url" => %{}}}))

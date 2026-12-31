@@ -8,7 +8,8 @@ defmodule ControlKeel.MCP.AskPerson do
   is what will run.
 
   Offered only on stdio, and only to hosts known to put the question to a person.
-  Copilot is left out because its autopilot mode answers these itself.
+  Copilot is left out because its autopilot mode answers these itself, and OpenCode
+  because its agent can.
   """
 
   alias ControlKeel.Mission
@@ -81,7 +82,10 @@ defmodule ControlKeel.MCP.AskPerson do
         {:error, "That isn't the command that was blocked. Send it character for character."}
 
       {:ok, %{"action" => _declined}} ->
-        {:error, "The user did not allow it. Don't ask again or reword the command."}
+        {:error,
+         "The user did not allow it. Don't ask again or reword the command. " <>
+           "If they say no question appeared, this app declined it for them: they can run " <>
+           "ControlKeel's allow command, with this number, in their own terminal."}
 
       {:error, :no_answer} ->
         {:error, "The user didn't answer, so the command stays blocked."}
