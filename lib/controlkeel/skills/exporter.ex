@@ -1525,7 +1525,12 @@ defmodule ControlKeel.Skills.Exporter do
         ck_deny_reason=$(printf '%s' "$result" | jq -r '[.findings[]? | select(.decision == "block") | "\\(.rule_id): \\(.plain_message)"] | first // empty' 2>/dev/null)
       fi
       if [ -n "$ck_deny_reason" ]; then
-        jq -cn --arg r "ControlKeel blocked this shell command (${ck_deny_reason}) If this is a false positive, rephrase the command or ask the user." '#{deny_template}'
+        ck_allow=$(printf '%s' "$result" | jq -r '(.data // .) | .allow_command // empty' 2>/dev/null)
+        ck_next="Do not reword it to get past this check. If it is really needed, ask the user to run it themselves."
+        if [ -n "$ck_allow" ]; then
+          ck_next="Do not reword it to get past this check. If this is a false positive, ask the user to run '${ck_allow}' in their own terminal, then retry the same command."
+        fi
+        jq -cn --arg r "ControlKeel blocked this shell command (${ck_deny_reason}) ${ck_next}" '#{deny_template}'
         exit 0
       fi
       #{emit.(deny)}

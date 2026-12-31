@@ -6,6 +6,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
   alias ControlKeel.Learning.OutcomeTracker
   alias ControlKeel.MCP.Arguments
   alias ControlKeel.Mission
+  alias ControlKeel.Mission.CommandApproval
   alias ControlKeel.Memory.Precedent
   alias ControlKeel.Scanner
   alias ControlKeel.Scanner.FastPath
@@ -70,12 +71,18 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
 
   def call(arguments) when is_map(arguments) do
     with {:ok, normalized} <- normalize(arguments) do
-      result = FastPath.scan(normalized)
-      maybe_persist(normalized, result.findings)
+      {result, permission} = normalized |> FastPath.scan() |> apply_permission(normalized)
+      persisted = if permission == :allowed, do: [], else: result.findings
+      finding_ids = maybe_persist(normalized, persisted)
       maybe_record_security_scan_outcome(normalized, result)
       trust_advisory = trust_policy_advisory(normalized["task_id"])
       precedent = lookup_precedent(normalized, result.findings)
-      {:ok, public_result(result, trust_advisory, precedent)}
+
+      {:ok,
+       result
+       |> public_result(trust_advisory, precedent)
+       |> Map.put("allowed_by_person", permission == :allowed)
+       |> Map.put("allow_command", allow_command(permission, finding_ids))}
     end
   end
 
@@ -211,8 +218,47 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
     |> Enum.uniq()
   end
 
-  defp maybe_persist(%{"session_id" => nil}, _findings), do: :ok
-  defp maybe_persist(%{"session_id" => _session_id}, []), do: :ok
+  # A person can allow one exact shell command for a short time. Its findings then
+  # come back as warnings, so the agent still sees them.
+  defp apply_permission(
+         %Scanner.Result{decision: "block"} = result,
+         %{"kind" => "shell", "session_id" => session_id, "content" => content}
+       )
+       when is_integer(session_id) do
+    sha256 = ControlKeel.Policy.Snapshot.hash(content)
+
+    rule_ids =
+      for(f <- result.findings, f.decision == "block", do: f.rule_id) |> Enum.uniq()
+
+    if CommandApproval.use_permission(session_id, sha256, rule_ids) do
+      findings =
+        Enum.map(result.findings, fn
+          %{decision: "block"} = finding -> %{finding | decision: "warn"}
+          finding -> finding
+        end)
+
+      {%{
+         result
+         | allowed: true,
+           decision: "warn",
+           findings: findings,
+           summary: "A person allowed this exact command."
+       }, :allowed}
+    else
+      if Mission.get_session(session_id),
+        do: CommandApproval.record_block(session_id, sha256, byte_size(content), rule_ids)
+
+      {result, if(CommandApproval.allowable?(rule_ids), do: :can_ask, else: :none)}
+    end
+  end
+
+  defp apply_permission(result, _normalized), do: {result, :none}
+
+  defp allow_command(:can_ask, [finding_id | _]), do: "controlkeel allow #{finding_id}"
+  defp allow_command(_permission, _finding_ids), do: nil
+
+  defp maybe_persist(%{"session_id" => nil}, _findings), do: []
+  defp maybe_persist(%{"session_id" => _session_id}, []), do: []
 
   defp maybe_persist(
          %{
@@ -228,21 +274,21 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
          },
          findings
        ) do
-    _ =
-      Mission.record_runtime_findings(session_id, findings,
-        session_id: session_id,
-        task_id: task_id,
-        path: path,
-        kind: kind,
-        content_sha256: ControlKeel.Policy.Snapshot.hash(content),
-        content_bytes: byte_size(content),
-        domain_pack: domain_pack,
-        security_workflow_phase: security_workflow_phase,
-        artifact_type: artifact_type,
-        target_scope: target_scope
-      )
-
-    :ok
+    case Mission.record_runtime_findings(session_id, findings,
+           session_id: session_id,
+           task_id: task_id,
+           path: path,
+           kind: kind,
+           content_sha256: ControlKeel.Policy.Snapshot.hash(content),
+           content_bytes: byte_size(content),
+           domain_pack: domain_pack,
+           security_workflow_phase: security_workflow_phase,
+           artifact_type: artifact_type,
+           target_scope: target_scope
+         ) do
+      {:ok, persisted} -> for finding <- persisted, finding.status == "blocked", do: finding.id
+      {:error, _reason} -> []
+    end
   end
 
   defp maybe_record_security_scan_outcome(%{"session_id" => nil}, _result), do: :ok
