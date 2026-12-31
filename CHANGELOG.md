@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.54 — 2026-12-31
+
+### What's changed
+
+- fix(scanner): stop blocking temp cleanup and interface text, and catch rm -fr (#398)
+
 ## v0.4.53 — 2026-12-31
 
 ### What's changed
