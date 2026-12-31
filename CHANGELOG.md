@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.63 — 2026-12-31
+
+### What's changed
+
+- fix(attach): start claude without the packaged app settings (#426)
+
 ## v0.4.62 — 2026-12-31
 
 ### What's changed
