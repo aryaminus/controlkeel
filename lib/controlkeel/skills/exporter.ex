@@ -1304,9 +1304,9 @@ defmodule ControlKeel.Skills.Exporter do
 
     blocked="0"
     if command -v jq >/dev/null 2>&1; then
-      blocked=$(printf '%s' "$context" | jq -r '.active_findings.blocked // 0' 2>/dev/null || printf '0')
+      blocked=$(printf '%s' "$context" | jq -r '(.data // .) | .active_findings.blocked // 0' 2>/dev/null || printf '0')
     elif command -v python3 >/dev/null 2>&1; then
-      blocked=$(printf '%s' "$context" | python3 -c "import sys,json; print(int(json.load(sys.stdin).get('active_findings', {}).get('blocked', 0)))" 2>/dev/null || printf '0')
+      blocked=$(printf '%s' "$context" | python3 -c "import sys,json; d=json.load(sys.stdin); print(int(d.get('data', d).get('active_findings', {}).get('blocked', 0)))" 2>/dev/null || printf '0')
     fi
 
     case "$blocked" in
@@ -1609,7 +1609,7 @@ defmodule ControlKeel.Skills.Exporter do
     printf "%s\\n" "$submit_output"
 
     if command -v jq >/dev/null 2>&1; then
-      review_id=$(printf "%s\\n" "$submit_output" | jq -r '.review.id // empty')
+      review_id=$(printf "%s\\n" "$submit_output" | jq -r '(.data // .) | .review.id // empty')
     else
       review_id=$(printf "%s\\n" "$submit_output" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' | head -n 1)
     fi
@@ -1626,18 +1626,24 @@ defmodule ControlKeel.Skills.Exporter do
   @doc false
   def review_bridge_powershell_contents(submitted_by) do
     """
+    # Windows PowerShell otherwise pipes text to programs as ASCII.
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [Console]::InputEncoding = $utf8
+    $OutputEncoding = $utf8
     $plan = [Console]::In.ReadToEnd()
     $tempPath = Join-Path $env:TEMP ("controlkeel-plan-" + [Guid]::NewGuid().ToString() + ".md")
 
     try {
-      Set-Content -Path $tempPath -Value $plan -NoNewline
+      Set-Content -Path $tempPath -Value $plan -NoNewline -Encoding UTF8
       if (-not $env:CONTROLKEEL_AGENT_ID) {
         $env:CONTROLKEEL_AGENT_ID = "#{submitted_by}"
       }
 
-      $submitOutput = & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json < $tempPath
+      $submitOutput = Get-Content -Raw -Encoding UTF8 $tempPath | & controlkeel review plan submit --stdin --submitted-by #{submitted_by} --json
       $submitOutput | ForEach-Object { Write-Output $_ }
       $submitJson = $submitOutput | ConvertFrom-Json
+
+      if ($submitJson.data) { $submitJson = $submitJson.data }
 
       if (-not $submitJson.review.id) {
         Write-Error "ControlKeel hook could not parse the submitted review id."
@@ -2123,21 +2129,34 @@ defmodule ControlKeel.Skills.Exporter do
         *"$ck_nl"*|*"$(printf '\r')"*) return 1 ;;
         *[\;\&\|\>\<\`\$\(\)]*|'') return 1 ;;
       esac
+      # The option checks below compare plain words, so an option hidden behind
+      # quotes or a backslash must not reach them.
+      case "$1" in
+        *[\"\'\\]*) ck_quoted=1 ;;
+        *) ck_quoted=0 ;;
+      esac
       set -f
       # shellcheck disable=SC2086
       set -- $1
       set +f
       case "$1" in
-        ls|cat|head|tail|wc|pwd|grep|which|type|stat|du|df|cut|diff) ;;
+        ls|cat|head|tail|wc|pwd|grep|which|type|stat|du|df|cut|diff) return 0 ;;
+      esac
+      [ "$ck_quoted" = 0 ] || return 1
+      case "$1" in
         rg)
           case " $* " in
             *" --pre"*) return 1 ;;
           esac
           ;;
         sort|tree)
-          case " $* " in
-            *" -o"*|*" --output"*|*" --compress-program"*) return 1 ;;
-          esac
+          for ck_arg in "$@"; do
+            case "$ck_arg" in
+              --o*|--compress-program*) return 1 ;;
+              --*) ;;
+              -*o*) return 1 ;;
+            esac
+          done
           ;;
         find)
           case " $* " in
@@ -2148,7 +2167,7 @@ defmodule ControlKeel.Skills.Exporter do
           case "${2:-}" in
             status|diff|log|show|blame|rev-parse|ls-files|grep|shortlog|describe)
               case " $* " in
-                *" --output"*|*" -o "*|*" -O"*|*" --open-files-in-pager"*) return 1 ;;
+                *" --output"*|*" --ext-diff"*|*" -o "*|*" -O"*|*" --open-files-in-pager"*) return 1 ;;
               esac
               ;;
             *) return 1 ;;
@@ -4510,19 +4529,6 @@ defmodule ControlKeel.Skills.Exporter do
           await ctx.ui.notify(exitCode === 0 ? stdout : `ControlKeel status failed: ${stderr}`)
         },
       )
-
-      amp.registerCommand(
-        'controlkeel-last',
-        {
-          title: 'Open latest review',
-          category: 'ControlKeel',
-          description: 'Open the latest active ControlKeel review if available.',
-        },
-        async (ctx) => {
-          const { stdout, stderr, exitCode } = await ctx.$`controlkeel review last --json`
-          await ctx.ui.notify(exitCode === 0 ? stdout : `ControlKeel last review failed: ${stderr}`)
-        },
-      )
     }
 
     async function runControlKeelValidation(ctx: { $: PluginAPI['$'] }, content: string, kind: string): Promise<ValidationResult> {
@@ -4530,11 +4536,12 @@ defmodule ControlKeel.Skills.Exporter do
       if (exitCode !== 0) {
         throw new Error(stderr || stdout || `controlkeel validate exited ${exitCode}`)
       }
-      return JSON.parse(stdout) as ValidationResult
+      const reply = JSON.parse(stdout)
+      return (reply.data ?? reply) as ValidationResult
     }
 
     function isBlocked(result: ValidationResult): boolean {
-      return result.allowed === false || result.decision === 'block' || result.findings?.some((finding) => ['critical', 'high'].includes(String(finding.severity))) === true
+      return result.allowed === false || result.decision === 'block'
     }
 
     function formatBlockedMessage(result: ValidationResult): string {

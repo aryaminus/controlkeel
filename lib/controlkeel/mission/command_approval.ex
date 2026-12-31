@@ -79,11 +79,11 @@ defmodule ControlKeel.Mission.CommandApproval do
   The blocked command that a finding came from. Only findings recorded
   when it was blocked count: an agent can file one with any hash in its metadata.
   """
-  def for_finding(%Finding{id: id, session_id: session_id, metadata: metadata}) do
+  def for_finding(%Finding{id: id, session_id: session_id, metadata: metadata} = finding) do
     with %{"content_sha256" => sha256} when is_binary(sha256) <- metadata,
          %__MODULE__{} = blocked <-
            Repo.get_by(__MODULE__, session_id: session_id, content_sha256: sha256),
-         true <- id in blocked.finding_ids do
+         true <- id in blocked.finding_ids and finding.rule_id in blocked.rule_ids do
       blocked
     else
       _ -> nil

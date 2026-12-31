@@ -173,6 +173,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
       })
 
     row |> Ecto.Changeset.change(finding_ids: [workflow.id | row.finding_ids]) |> Repo.update!()
+    refute CommandApproval.for_finding(workflow)
     {:ok, _} = allow(session, @command)
 
     assert Mission.get_finding(workflow.id).status == "blocked"
@@ -188,6 +189,11 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
   end
 
   test "a missing permissions table keeps the block", %{session: session} do
+    # Running a CLI command in another test leaves the level at :error.
+    level = Logger.level()
+    on_exit(fn -> Logger.configure(level: level) end)
+    Logger.configure(level: :warning)
+
     Repo.query!("ALTER TABLE command_approvals RENAME TO command_approvals_away")
 
     log =

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.55 — 2026-12-31
+
+### What's changed
+
+- fix(scanner): close the gaps found in review of #397 and #398 (#403)
+
 ## v0.4.54 — 2026-12-31
 
 ### What's changed
