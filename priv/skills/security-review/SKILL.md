@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: "Run a structured security review before marking a task done. Services as the single audit skill for OWASP, baseline pack, domain-pack (HR/legal/marketing/sales/real-estate/government/insurance/logistics/manufacturing/e-commerce/nonprofit), and compliance (GDPR/SOC2/HIPAA/policy packs) — subsumes the deprecated `compliance-audit` and `domain-audit` aliases. Use this for code, config, architecture, or release reviews; the domain/compliance layer is triggered by the session's active domain pack and data flows."
+description: "Run a structured security review before marking a task done. Serves as the single audit skill for OWASP, baseline pack, domain-pack (HR/legal/marketing/sales/real-estate/government/insurance/logistics/manufacturing/e-commerce/nonprofit), and compliance (GDPR/SOC2/HIPAA/policy packs). Use this for code, config, architecture, or release reviews; the domain/compliance layer is triggered by the session's active domain pack and data flows."
 when_to_use: "Use before merging, deploying, or signing off on code, config, or architecture changes (including regulated data flows, external integrations, exports, and any session whose domain pack is HR/legal/marketing/sales/real-estate/government/insurance/logistics/manufacturing/e-commerce/nonprofit). Activates for auth/input/secrets/deps and for domain/compliance coverage — the policy/domain-pack layer is driven by `ck_context`'s active compliance profile."
 argument-hint: "[file, PR, area, or domain-pack scope to review]"
 license: Apache-2.0
@@ -33,8 +33,6 @@ metadata:
   version: "2.1"
   category: security
   subsumes:
-    - compliance-audit
-    - domain-audit
     - agent-pattern-verification
   ck_mcp_tools:
     - ck_validate
@@ -106,4 +104,6 @@ These checks complement the baseline security review with agent-specific anti-pa
 
 ## Additional resources
 
+- For the compliance control matrix, see [references/control-matrix.md](references/control-matrix.md).
+- For domain-pack checks, see [references/domain-review-matrix.md](references/domain-review-matrix.md).
 - For anti-rationalization patterns to help recognize and reject security shortcuts, see [references/anti-rationalization-patterns.md](references/anti-rationalization-patterns.md).

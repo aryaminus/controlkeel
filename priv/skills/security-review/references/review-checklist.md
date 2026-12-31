@@ -53,7 +53,7 @@ detection, then manually verify items that require architectural or process judg
 
 ## Domain overlays
 
-Apply the relevant domain-specific checks from [domain-review-matrix.md](../domain-audit/references/domain-review-matrix.md) in addition to the above.
+Apply the relevant domain-specific checks from [domain-review-matrix.md](domain-review-matrix.md) in addition to the above.
 
 - **Healthcare**: PHI access, encryption, minimum necessary, audit logging, breach process.
 - **Finance**: card data isolation, tokenization, immutable financial records, segregation of duties.
