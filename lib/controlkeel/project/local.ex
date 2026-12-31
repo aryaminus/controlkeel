@@ -48,11 +48,12 @@ defmodule ControlKeel.Project.Local do
     end
   end
 
-  # Session lists filter on the recorded folder, so it has to follow a move.
+  # Session lists and rollbacks use the recorded folder, so it has to follow a move,
+  # even when the old folder still exists without its project file.
   defp record_folder(session, root) do
     recorded = get_in(session.metadata || %{}, ["runtime_context", "project_root"])
 
-    if is_binary(recorded) and recorded not in ["", root] and not File.dir?(recorded) do
+    if is_binary(recorded) and recorded not in ["", root] and not Binding.bound?(recorded) do
       {:ok, _} = Mission.attach_session_runtime_context(session.id, %{"project_root" => root})
       Mission.get_session_context(session.id)
     else

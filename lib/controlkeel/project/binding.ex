@@ -27,7 +27,7 @@ defmodule ControlKeel.Project.Binding do
     with {:ok, payload} <- File.read(path(root)),
          {:ok, binding} <- Jason.decode(payload),
          {:error, :project_root_mismatch} <- validate(binding, root) do
-      if File.exists?(Path.join(binding["project_root"], "controlkeel/project.json")) do
+      if bound?(binding["project_root"]) do
         {:error, :not_found}
       else
         with {:ok, _binding} <- write(binding, root),
@@ -40,13 +40,20 @@ defmodule ControlKeel.Project.Binding do
     end
   end
 
+  @doc "Whether this exact folder holds a project file of its own."
+  def bound?(folder), do: File.exists?(Path.join(folder, "controlkeel/project.json"))
+
   # Some hosts store the full path of the MCP wrapper in their own config.
   defp warn_attached(%{"attached_agents" => agents}) when agents != %{} do
-    names = agents |> Map.keys() |> Enum.map_join(", ", &String.replace(&1, "_", "-"))
+    commands =
+      Enum.map_join(agents, "\n", fn {key, attrs} ->
+        scope = if attrs["scope"], do: " --scope #{attrs["scope"]}", else: ""
+        "  controlkeel attach #{String.replace(key, "_", "-")}#{scope}"
+      end)
 
     Logger.warning(
-      "This project was moved. Run `controlkeel attach <agent>` again for: #{names}, " <>
-        "because their settings may still point to the old folder."
+      "This project was moved, and agent settings may still point to the old folder. " <>
+        "To update them, run:\n#{commands}"
     )
   end
 

@@ -152,9 +152,19 @@ defmodule ControlKeel.Project.LocalTest do
     File.mkdir_p!(original)
 
     assert {:ok, binding, :created} = Local.init(%{}, original)
-    File.rename!(original, moved)
 
-    assert {:ok, after_move, session} = Local.load(moved)
+    binding
+    |> Binding.update_attached_agent("codex_cli", %{"scope" => "project"})
+    |> Binding.write(original)
+
+    File.rename!(original, moved)
+    # Something else may use the old path again; it is not this project.
+    File.mkdir_p!(original)
+
+    {{:ok, after_move, session}, log} =
+      ExUnit.CaptureLog.with_log(fn -> Local.load(moved) end)
+
+    assert log =~ "controlkeel attach codex-cli --scope project"
     root = ControlKeel.Project.Root.resolve(moved)
     assert session.id == binding["session_id"]
     assert after_move["project_root"] == root
