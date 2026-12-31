@@ -276,7 +276,9 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
          format <- options[:format] || "json",
          true <- format in ["json", "csv", "html"] || {:error, :invalid_format},
          {:ok, %{payload: payload}} <- Platform.export_audit_log(parsed_id, format) do
-      {:ok, [payload]}
+      # Printing adds the final newline back, so a redirected file matches the
+      # recorded checksum.
+      {:ok, [String.trim_trailing(payload, "\n")]}
     else
       {:error, :invalid_id} ->
         {:error, "Session id must be an integer."}

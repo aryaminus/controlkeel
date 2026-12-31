@@ -1288,6 +1288,8 @@ defmodule ControlKeel.CLIRuntimeTest do
       end)
 
     assert audit_output =~ "ControlKeel Audit Report"
+    [export] = ControlKeel.Platform.list_audit_exports(session.id, 1)
+    assert export.checksum == ControlKeel.AuditExports.checksum(audit_output)
 
     policy_set = policy_set_fixture(%{org_id: org.id})
 

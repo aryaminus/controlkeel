@@ -8,7 +8,7 @@ defmodule ControlKeel.AuditExports do
         {:ok, payload, artifact_metadata(payload, "inline:json")}
 
       "csv" ->
-        payload = to_csv(audit_log)
+        payload = to_csv(audit_log) <> "\n"
         {:ok, payload, artifact_metadata(payload, "inline:csv")}
 
       "html" ->
