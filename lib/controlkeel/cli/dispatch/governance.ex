@@ -552,8 +552,7 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     do: "That finding does not belong to the current governed session."
 
   defp allow_error(:no_command),
-    do:
-      "That number isn't from the latest block of a shell command. Use the one in the agent's last message."
+    do: "That number isn't from a blocked shell command. Use the one in the agent's message."
 
   defp allow_error(:not_allowable),
     do: "This rule can't be allowed. If you need the command, run it yourself."

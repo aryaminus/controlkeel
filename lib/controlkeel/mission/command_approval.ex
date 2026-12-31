@@ -18,6 +18,7 @@ defmodule ControlKeel.Mission.CommandApproval do
   alias ControlKeel.Repo
 
   @minutes 15
+  @max_findings 100
 
   schema "command_approvals" do
     field :content_sha256, :string
@@ -46,8 +47,16 @@ defmodule ControlKeel.Mission.CommandApproval do
     Enum.all?(rule_ids, &MapSet.member?(baseline, &1))
   end
 
-  @doc "Records a blocked command. Any earlier permission for it ends."
+  @doc """
+  Records a blocked command and the findings it produced, including those from
+  earlier blocks of the same command. Any earlier permission for it ends.
+  """
   def record_block(session_id, sha256, bytes, rule_ids, finding_ids) do
+    earlier = Repo.get_by(__MODULE__, session_id: session_id, content_sha256: sha256)
+
+    finding_ids =
+      Enum.take(finding_ids ++ ((earlier && earlier.finding_ids) || []), @max_findings)
+
     changes = [
       rule_ids: rule_ids,
       finding_ids: finding_ids,
@@ -67,8 +76,8 @@ defmodule ControlKeel.Mission.CommandApproval do
   end
 
   @doc """
-  The blocked command that a finding came from. Only findings recorded by the
-  latest block count: an agent can file one with any hash in its metadata.
+  The blocked command that a finding came from. Only findings recorded
+  when it was blocked count: an agent can file one with any hash in its metadata.
   """
   def for_finding(%Finding{id: id, session_id: session_id, metadata: metadata}) do
     with %{"content_sha256" => sha256} when is_binary(sha256) <- metadata,
@@ -135,15 +144,12 @@ defmodule ControlKeel.Mission.CommandApproval do
     |> Repo.insert()
   end
 
-  # Only findings for the rules that blocked the command: an agent can file a
-  # finding with any hash in its metadata.
+  # Only the findings recorded when this command was blocked. Others can share its
+  # hash: the same text checked as code, or one filed by an agent.
   defp approve_findings(approval, approved_by) do
     approval.session_id
     |> Mission.list_session_findings(%{status: "blocked"})
-    |> Enum.filter(
-      &(&1.rule_id in approval.rule_ids and
-          (&1.metadata || %{})["content_sha256"] == approval.content_sha256)
-    )
+    |> Enum.filter(&(&1.id in approval.finding_ids))
     |> Enum.reduce_while(:ok, fn finding, :ok ->
       opts = [actor_source: "terminal", actor_identifier: approved_by, reason: "command allowed"]
 

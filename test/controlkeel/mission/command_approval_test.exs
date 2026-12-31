@@ -134,6 +134,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
 
   test "allowing approves the findings that blocked it and no others", %{session: session} do
     validate(session, @command)
+    validate(session, @command, "code")
     validate(session, "python3 -c 'exec(input())'")
 
     {:ok, filed} =
@@ -141,7 +142,7 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
         "session_id" => session.id,
         "category" => "security",
         "severity" => "high",
-        "rule_id" => "security.sql_injection",
+        "rule_id" => "security.code_execution",
         "plain_message" => "real problem",
         "decision" => "block",
         "metadata" => %{"content_sha256" => ControlKeel.Policy.Snapshot.hash(@command)}
@@ -150,11 +151,10 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
     refute filed["finding_id"] |> Mission.get_finding() |> CommandApproval.for_finding()
     {:ok, _} = allow(session, @command)
 
-    assert ["security.code_execution", "security.sql_injection"] =
-             session.id
-             |> Mission.list_session_findings(%{status: "blocked"})
-             |> Enum.map(& &1.rule_id)
-             |> Enum.sort()
+    still_blocked = Mission.list_session_findings(session.id, %{status: "blocked"})
+    assert length(still_blocked) == 3
+    assert filed["finding_id"] in Enum.map(still_blocked, & &1.id)
+    assert Enum.any?(still_blocked, &(&1.metadata["kind"] == "code"))
   end
 
   test "text about the command isn't blocked", %{session: session} do
