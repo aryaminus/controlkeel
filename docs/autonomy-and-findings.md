@@ -34,7 +34,7 @@ When `ck_validate` or `ck_finding` handles a rule, ControlKeel surfaces cross-se
 ## Review Gates
 Agent plans (`ck_review_submit`) require human approval (`ck_review_feedback`) before large-scale execution. The agent polls `ck_review_status` rather than blindly proceeding. Review tools expose `browser_url`, `review_url`, `approval_instructions` (with CLI fallback commands), and `review_roles` so humans always know where and how to act.
 
-For OpenCode, the `controlkeel-governance.ts` plugin injects a `submit_plan` tool that replaces default plan exit with a CK-governed review flow. The agent is instructed: "Do not proceed with implementation until ControlKeel approves the plan."
+For OpenCode, the `controlkeel-governance.ts` plugin adds a `submit_plan` tool that sends the plan for ControlKeel review, and stops shell commands that ControlKeel blocks. In OpenCode 1.x it also redirects the built-in plan exit to that tool. The agent is instructed: "Do not proceed with implementation until ControlKeel approves the plan."
 
 ## Cost Governance
 Budgets form another layer of bounded autonomy. Agents are assigned specific limits (tokens, API calls, time). `ck_budget` returns `allowed: false` when projected spend exceeds session or daily limits. If an agent burns budget unproductively, a budget circuit-breaker trips, emitting a finding, recording a budget memory record, and pausing the run.

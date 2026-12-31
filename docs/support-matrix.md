@@ -27,7 +27,7 @@ Only `attach_client` rows produce real `controlkeel attach <id>` commands. The o
 Attach clients fall into two tiers:
 
 - **Full:** Claude Code, Codex (CLI, app server, t3code), Cursor, Copilot / VS Code, Antigravity (CLI and IDE), and OpenCode. CK installs MCP config, skills, instructions, and a plugin or hooks bundle, and these paths are exercised end to end in CI.
-- **Standard:** Windsurf, Cline, Kiro, Kilo, Amp, Goose, Droid, Pi, Warp, Augment, Continue, Letta Code, Roo Code, and Devin terminal. CK installs MCP config, instructions, and skills in `.agents/skills`. Windsurf also gets the plan-review hook and Devin terminal gets the shell gate and stop hook; Amp gets a plugin that checks risky shell commands and file changes; the other Standard hosts use MCP tools only.
+- **Standard:** Windsurf, Cline, Kiro, Kilo, Amp, Goose, Droid, Pi, Warp, Augment, Continue, Letta Code, Roo Code, and Devin terminal. CK installs MCP config, instructions, and skills in `.agents/skills`. Windsurf also gets the plan-review hook and Devin terminal gets the shell gate and stop hook; Amp gets a plugin that checks risky shell commands and file changes; the other Standard hosts use MCP tools only. Pi has built-in MCP from about 0.99; older versions get the prompts, skills and `AGENTS.md` only.
 
 Gemini CLI is an alias of Antigravity CLI. Hosts that are not listed can use the open-standard target (`controlkeel skills install --target open-standard --scope project`), which writes `.agents/skills`, merges `.mcp.json`, and adds a managed `AGENTS.md` block.
 
@@ -88,7 +88,7 @@ These are the first-class host adapters that currently implement the richer revi
 
 Everything else in the catalog remains supported according to its own typed row, but is not marketed as a first-class host adapter unless it has a real install surface plus a defined review path.
 
-For OpenCode specifically, CK now installs native `.opencode/skills` alongside `.agents/skills` compatibility copies so governed skills load through OpenCode-native and AgentSkills-compatible discovery paths.
+OpenCode reads skills from `.agents/skills`. Project installs add the MCP server to the project's `opencode.json`.
 
 For Codex specifically, CK installs skills in `.agents/skills` and repo-scoped hooks in `.codex/hooks`.
 

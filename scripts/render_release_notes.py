@@ -53,7 +53,7 @@ def main() -> None:
     print("- Pi bundle: `controlkeel-pi-native.tar.gz` and `controlkeel-pi-native.tgz`")
     print("\n## Direct Host Installs\n")
     print("- OpenCode npm plugin: add `\"plugin\": [\"@aryaminus/controlkeel-opencode\"]` to `opencode.json`")
-    print("- Pi npm extension: `pi install npm:@aryaminus/controlkeel-pi-extension`")
+    print("- Pi npm package: `pi install npm:@aryaminus/controlkeel-pi-extension`")
     print("- Pi short form: `pi -e npm:@aryaminus/controlkeel-pi-extension`")
     print("- Augment host CLI: `npm install -g @augmentcode/auggie`")
     print("- Claude local plugin dir: `claude --plugin-dir ./controlkeel/dist/claude-plugin`")

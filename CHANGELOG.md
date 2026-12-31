@@ -9,10 +9,13 @@ Approve inside your agent:
 - Claude Code asks you in its own permission prompt when ControlKeel blocks a shell command (#425)
 - In Codex, the Cursor editor and VS Code, the agent can ask you to allow a blocked command, if your version supports MCP questions
 - The Amp plugin asks before it stops a blocked command
-- Everywhere else, `controlkeel allow <finding-id>` in your own terminal still works
+- Everywhere else, including OpenCode, `controlkeel allow <finding-id>` in your own terminal still works
 
 Fixes since 0.4.57:
 
+- The OpenCode plugin loads in OpenCode 2, stops blocked shell commands, and project installs write the `opencode.json` that OpenCode reads
+- The Pi npm package loads again, and `attach pi` writes `.pi/prompts`
+- Clients that ask for a newer MCP version get the newest one ControlKeel supports, not the oldest
 - Starting Claude Code no longer passes on the packaged app's settings (#426)
 - A moved project keeps its session; ControlKeel prints the `attach` commands to rerun (#424)
 - Spend that never happened is no longer reported, and cloud usage is correct (#424)
