@@ -26,9 +26,10 @@ defmodule ControlKeel.Scanner.FastPath do
     },
     %{
       # Driving the MCP server from a shell would let an agent answer its own question.
+      # It looks for the message itself, so searching the code for these names is fine.
       id: "governance.allow_needs_person",
       regex:
-        ~r/\bck_allow_command\b[\s\S]*\btools\/call\b|\btools\/call\b[\s\S]*\bck_allow_command\b/,
+        ~r/\bck_allow_command\b[\s\S]*\bmethod\W{1,12}tools\/call\b|\bmethod\W{1,12}tools\/call\b[\s\S]*\bck_allow_command\b/,
       message: "Only a person can allow a blocked command.",
       recovery: "Call the ck_allow_command tool through your app, so that the user is asked."
     },
