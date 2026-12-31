@@ -155,16 +155,23 @@ defmodule ControlKeel.Project.LocalTest do
 
     binding
     |> Binding.update_attached_agent("codex_cli", %{"scope" => "project"})
+    |> Binding.update_attached_agent("claude_code", %{"scope" => "local"})
     |> Binding.write(original)
 
     File.rename!(original, moved)
     # Something else may use the old path again; it is not this project.
     File.mkdir_p!(original)
 
+    # JSON commands run by other tests turn logging down for the whole VM.
+    level = Logger.level()
+    Logger.configure(level: :warning)
+    on_exit(fn -> Logger.configure(level: level) end)
+
     {{:ok, after_move, session}, log} =
       ExUnit.CaptureLog.with_log(fn -> Local.load(moved) end)
 
     assert log =~ "controlkeel attach codex-cli --scope project"
+    assert log =~ ~r/controlkeel attach claude-code$/m
     root = ControlKeel.Project.Root.resolve(moved)
     assert session.id == binding["session_id"]
     assert after_move["project_root"] == root

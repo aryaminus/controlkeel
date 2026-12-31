@@ -47,7 +47,8 @@ defmodule ControlKeel.Project.Binding do
   defp warn_attached(%{"attached_agents" => agents}) when agents != %{} do
     commands =
       Enum.map_join(agents, "\n", fn {key, attrs} ->
-        scope = if attrs["scope"], do: " --scope #{attrs["scope"]}", else: ""
+        # Claude records its own "local" scope, which attach doesn't accept.
+        scope = if attrs["scope"] in ["user", "project"], do: " --scope #{attrs["scope"]}"
         "  controlkeel attach #{String.replace(key, "_", "-")}#{scope}"
       end)
 
