@@ -397,14 +397,12 @@ These directories ship with the repo and are discovered by [`ControlKeel.Skills.
 | `challenge` | Adversarial plan challenge. |
 | `cli-for-agents` | CLI design for agent-friendliness. |
 | `communication-style` | Concise, evidence-preserving technical communication. |
-| `compliance-audit` | Compliance / control matrix audits. |
 | `continual-learning` | Session learning and memory. |
 | `continuity` | Codebase pattern continuity. |
 | `controlkeel-governance` | Governance workflow references. |
 | `cost-optimization` | Budget and cost playbooks. |
 | `deep-code-quality-review` | Deep maintainability review. |
 | `deslop` | AI slop cleanup. |
-| `domain-audit` | Domain-specific review matrices. |
 | `end-of-shift` | Governed validation, proof, digest, and handoff closure. |
 | `false-confidence-test-audit` | Evidence-based audit of tests that may pass without proving behavior. |
 | `handoff` | Session state handoff. |
@@ -414,7 +412,7 @@ These directories ship with the repo and are discovered by [`ControlKeel.Skills.
 | `plan-slice` | Vertical slice decomposition. |
 | `proof-memory` | Proof bundles and typed memory workflow. |
 | `reviewable-pr` | PR preparation for review. |
-| `security-review` | Security review checklist. |
+| `security-review` | Security, compliance, and domain-specific review checklists. |
 | `ship-readiness` | Release / ship checklist. |
 | `standup-summary` | Work summary and standup. |
 | `tdd-bugfix` | TDD bugfix workflow. |

@@ -143,4 +143,3 @@ AI-generated code often sees a local failure and adds local defenses against it.
 ## Additional resources
 
 - For the full governed workflow, see [references/workflow.md](references/workflow.md)
-- For issue and PR validation patterns to combat AI-generated slop, see [docs/issue-pr-validation-guide.md](../../docs/issue-pr-validation-guide.md)

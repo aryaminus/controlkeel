@@ -625,7 +625,7 @@ defmodule ControlKeel.CLI.Catalog do
         outputs: [:text, :json, :file],
         safety: %{local_write: true, network: true, cloud: true, secrets: true, mutates: true},
         related_mcp_tools: ["ck_external_service", "ck_budget"],
-        related_skills: ["compliance-audit", "domain-audit"],
+        related_skills: ["security-review"],
         examples: ["controlkeel cloud doctor", "controlkeel selfhost verify"]
       ),
       spec(
