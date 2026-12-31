@@ -128,7 +128,7 @@ defmodule ControlKeel.Scanner.Entropy do
   defp git_revision?(content, candidate) do
     Regex.match?(~r/^[0-9a-f]{40}$/, candidate) and
       Regex.match?(
-        ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~])?#{candidate}(?![0-9A-Za-z@])/,
+        ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{candidate}(?![0-9A-Za-z@])/,
         content
       ) and
       not credential_value?(content, candidate)
@@ -172,8 +172,14 @@ defmodule ControlKeel.Scanner.Entropy do
     escaped = Regex.escape(candidate)
 
     Regex.match?(~r/\b(?:bearer|basic)\s+["']?#{escaped}/i, content) or
+      url_password?(content, escaped) or
       credential_flag_value?(content, escaped) or
       credential_assignment?(content, escaped)
+  end
+
+  # `scheme://user:<x>@host` or `scheme://<x>@host`.
+  defp url_password?(content, escaped) do
+    Regex.match?(~r/:\/\/(?:[^\s\/@"']*:[^\s@"']*|[^\s\/@"']*)#{escaped}[^\s@"']*@/, content)
   end
 
   # `GITHUB_TOKEN=<x>` or `"secret": "<x>"`, but not `PASSWORD_FILE=<path>`.

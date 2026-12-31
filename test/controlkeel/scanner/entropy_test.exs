@@ -127,6 +127,8 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "open builds #{@uuid}",
             "gh api graphql -f id=PRRT_kwDOABcde487Iz0Dm",
             "git show #{@sha}",
+            "git show '#{@sha}'",
+            ~s(git show "#{@sha}"),
             "git -C ../app log main..#{@sha}"
           ] do
         assert detect(content) == [], content
@@ -139,6 +141,8 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "tool --api-key acme-embed-small-q8_0",
             "curl -H 'Authorization: Bearer #{@uuid}'",
             "PASSWORD=#{@uuid}",
+            "DATABASE_URL=postgres://dev:unusual-horse-battery-staple-9@db.example.test/app",
+            "git clone https://unusual-horse-battery-staple-9@example.test/a.git",
             "git clone https://#{@sha}@example.test/a.git",
             "git config remote.auth #{@sha}",
             "C=#{@sha}",
