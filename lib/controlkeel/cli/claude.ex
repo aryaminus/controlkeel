@@ -90,6 +90,7 @@ defmodule ControlKeel.CLI.Claude do
     case System.cmd(executable(), args,
            stderr_to_stdout: true,
            into: "",
+           env: child_settings(System.get_env("PATH", ""), System.get_env("RELEASE_ROOT")),
            cd: Keyword.fetch!(opts, :cd)
          ) do
       {output, 0} ->
@@ -125,6 +126,25 @@ defmodule ControlKeel.CLI.Claude do
         {:error,
          "Claude CLI registration did not verify cleanly. Run `claude mcp get #{server_name}` and confirm the server is present."}
     end
+  end
+
+  @release_variables ~w(__BURRITO __BURRITO_BIN_PATH BINDIR ROOTDIR RELEASE_ROOT
+                        RELEASE_SYS_CONFIG CK_CLI_MODE)
+
+  # Claude starts our MCP server to check it. In a source checkout that runs `mix`,
+  # which would take these for its own and behave like the packaged app.
+  @doc false
+  def child_settings(path, release_root) do
+    path =
+      if release_root in [nil, ""],
+        do: path,
+        else:
+          path
+          |> String.split(":")
+          |> Enum.reject(&String.starts_with?(&1, release_root <> "/"))
+          |> Enum.join(":")
+
+    [{"PATH", path} | Enum.map(@release_variables, &{&1, nil})]
   end
 
   defp executable do

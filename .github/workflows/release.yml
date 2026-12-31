@@ -429,7 +429,18 @@ jobs:
             FAIL=1
           fi
 
-          if npm view "${NPM_NAME}@${VERSION}" "$NPMJS" version >/dev/null 2>&1; then
+          # npm can take several minutes to list a version it has accepted.
+          NPM_OK=false
+          for attempt in $(seq 1 20); do
+            if npm view "${NPM_NAME}@${VERSION}" "$NPMJS" --prefer-online version >/dev/null 2>&1; then
+              NPM_OK=true
+              break
+            fi
+            echo "  npm not listing ${VERSION} yet (attempt ${attempt}/20), waiting 30s..."
+            sleep 30
+          done
+
+          if [ "$NPM_OK" = "true" ]; then
             echo "PASS  npm ${NPM_NAME}@${VERSION}"
           else
             echo "FAIL  npm ${NPM_NAME}@${VERSION} not found"
