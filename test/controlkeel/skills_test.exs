@@ -1004,7 +1004,7 @@ defmodule ControlKeel.SkillsTest do
       controlkeel_stub,
       """
       #!/usr/bin/env sh
-      printf '%s' '{"active_findings":{"blocked":4}}'
+      printf '%s' '{"command":"context","data":{"active_findings":{"blocked":4}},"status":"ok"}'
       """
     )
 
@@ -1050,7 +1050,12 @@ defmodule ControlKeel.SkillsTest do
           do: File.ln_s!(exe, Path.join(bin_dir, Path.basename(exe)))
 
       stub = Path.join(tmp_dir, "controlkeel-stub")
-      File.write!(stub, "#!#{sh}\nprintf '%s' '{\"active_findings\":{\"blocked\":2}}'\n")
+
+      File.write!(
+        stub,
+        "#!#{sh}\nprintf '%s' '{\"command\":\"context\",\"data\":{\"active_findings\":{\"blocked\":2}},\"status\":\"ok\"}'\n"
+      )
+
       File.chmod!(stub, 0o755)
 
       payload = Jason.encode!(%{"session_id" => 7, "stop_hook_active" => false})
@@ -1188,7 +1193,7 @@ defmodule ControlKeel.SkillsTest do
 
       File.write!(stub, """
       #!/bin/sh
-      printf '{"active_findings":{"blocked":%s}}' "$(cat #{count_file})"
+      printf '{"command":"context","data":{"active_findings":{"blocked":%s}},"status":"ok"}' "$(cat #{count_file})"
       """)
 
       File.chmod!(stub, 0o755)
@@ -1850,6 +1855,12 @@ defmodule ControlKeel.SkillsTest do
       assert classify.("ls -la") == "ro"
       assert classify.("pwd\ngit push") == "check"
       assert classify.("sort -o out.txt in.txt") == "check"
+      assert classify.("sort -uo out.txt in.txt") == "check"
+      assert classify.(~S(find . "-delete")) == "check"
+      assert classify.(~S(find . \-delete)) == "check"
+      assert classify.(~S(git diff "--output=patch")) == "check"
+      assert classify.(~S(grep -n "two words" file)) == "ro"
+      assert classify.("sort in.txt") == "ro"
       assert classify.("git diff --output=patch") == "check"
       assert classify.("less file") == "check"
       assert classify.("uniq /dev/null important-file") == "check"
