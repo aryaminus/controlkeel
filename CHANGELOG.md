@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.58 — 2026-12-31
+
+### What's changed
+
+- fix(memory): store full-size embeddings on Postgres (#421)
+- chore(skills): fold deprecated audit skills into security-review (#407)
+- fix(attach): stop attach and detach from deleting users' files (#406)
+- fix: stop timed-out processes and report failed deliveries honestly (#404)
+- chore(deps): clear 26 security advisories and check for them weekly (#401)
+- fix(release): make npm installs work and stop cancelled releases (#402)
+
 ## v0.4.57 — 2026-12-31
 
 ### What's changed
