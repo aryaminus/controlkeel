@@ -26,6 +26,17 @@ PLUGIN_MANIFESTS = [
 ]
 
 
+def is_released(version: str) -> bool:
+    result = subprocess.run(
+        ["git", "tag", "--list", f"v{version}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return bool(result.stdout.strip())
+
+
 def read_version() -> tuple[str, str]:
     content = MIX_EXS.read_text()
     match = re.search(r'version:\s*"(\d+)\.(\d+)\.(\d+)"', content)
@@ -34,7 +45,8 @@ def read_version() -> tuple[str, str]:
 
     major, minor, patch = map(int, match.groups())
     current = f"{major}.{minor}.{patch}"
-    bumped = f"{major}.{minor}.{patch + 1}"
+    # A version set by hand, such as a new minor, has no tag yet: release it as it is.
+    bumped = f"{major}.{minor}.{patch + 1}" if is_released(current) else current
     updated = re.sub(
         r'version:\s*"\d+\.\d+\.\d+"',
         f'version: "{bumped}"',

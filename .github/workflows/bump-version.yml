@@ -56,7 +56,8 @@ jobs:
         run: |
           VERSION=$(cat /tmp/controlkeel-version.txt)
           git add mix.exs CHANGELOG.md packages/npm/controlkeel/package.json packages/npm/controlkeel/package-lock.json packages/npm/controlkeel/server.json plugin.json .cursor-plugin/plugin.json
-          git commit -m "chore(release): bump version to ${VERSION}"
+          # A version set by hand can already have its changelog entry.
+          git diff --cached --quiet || git commit -m "chore(release): bump version to ${VERSION}"
           git tag "v${VERSION}"
 
       - name: Push commit and tag
