@@ -1574,7 +1574,7 @@ defmodule ControlKeel.Skills.Exporter do
     #{ask}
         ck_next="Do not reword it to get past this check. If it is really needed, ask the user to run it themselves."
         if [ -n "$ck_allow" ]; then
-          ck_next="Do not reword it to get past this check. If this is a false positive, ask the user to run '${ck_allow}' in their own terminal, then retry the same command."
+          ck_next="Do not reword it to get past this check. If this is a false positive and you have the ControlKeel tool ck_allow_command, call it with finding_id ${ck_allow##* } and this exact command: it asks the user here. Otherwise ask the user to run '${ck_allow}' in their own terminal. Then retry the same command."
         fi
         ck_message="ControlKeel blocked this shell command (${ck_deny_reason}) ${ck_next}"
         if command -v jq >/dev/null 2>&1; then
@@ -4454,6 +4454,7 @@ defmodule ControlKeel.Skills.Exporter do
       decision?: string
       findings?: Array<{ severity?: string; rule_id?: string; plain_message?: string }>
       summary?: string
+      allow_command?: string | null
     }
 
     const riskyShell = /\b(rm\s+-rf|sudo\b|chmod\s+777|chown\b|curl\b.*\|\s*(sh|bash)|wget\b.*\|\s*(sh|bash)|ssh\b|scp\b|rsync\b|docker\b|kubectl\b|terraform\b|flyctl\b|vercel\b|netlify\b|deploy\b|mix\s+ecto\.(drop|reset)|git\s+push\s+--force)\b/i
@@ -4483,7 +4484,10 @@ defmodule ControlKeel.Skills.Exporter do
 
           if (isBlocked(result)) {
             const message = formatBlockedMessage(result)
-            await ctx.ui.notify(message)
+            if (shell && result.allow_command && (await personAllows(ctx, message, shell.command))) {
+              return { action: 'allow' }
+            }
+            await safeNotify(ctx, message)
             return { action: 'reject-and-continue', message }
           }
 
@@ -4589,6 +4593,25 @@ defmodule ControlKeel.Skills.Exporter do
 
     function isBlocked(result: ValidationResult): boolean {
       return result.allowed === false || result.decision === 'block'
+    }
+
+    // Only a person may answer. Without a screen the dialog throws, and the block stands.
+    async function personAllows(
+      ctx: { ui: { confirm(options: object): Promise<boolean | undefined> } },
+      message: string,
+      command: string,
+    ): Promise<boolean> {
+      try {
+        const answer = await ctx.ui.confirm({
+          title: 'ControlKeel blocked this command',
+          message: `${message}\n\n${command}`,
+          confirmButtonText: 'Run it once',
+          requireHuman: true,
+        })
+        return answer === true
+      } catch {
+        return false
+      }
     }
 
     function formatBlockedMessage(result: ValidationResult): string {
