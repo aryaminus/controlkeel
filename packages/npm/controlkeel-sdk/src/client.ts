@@ -11,10 +11,10 @@
  *
  * const ck = new ControlKeelClient({
  *   baseUrl: "https://controlkeel.com",
- *   token: process.env.CK_WORKSPACE_KEY!,
+ *   token: process.env.CK_SERVICE_ACCOUNT_TOKEN!,
  * });
  *
- * const { accepted } = await ck.syncPush("ws-123", records);
+ * const accounts = await ck.listServiceAccounts("42");
  * ```
  */
 
@@ -36,6 +36,7 @@ import type {
   TelemetryPayload,
   RuntimeCallbackPayload,
   PolicySet,
+  PolicySetList,
   CreatePolicySetParams,
 } from "./types.js";
 import { ControlKeelError } from "./error.js";
@@ -88,9 +89,10 @@ export class ControlKeelClient {
 
   /** List service accounts for a workspace. */
   async listServiceAccounts(workspaceId: string): Promise<ServiceAccount[]> {
-    return this.get<ServiceAccount[]>(
+    const body = await this.get<{ service_accounts: ServiceAccount[] }>(
       `/api/v1/workspaces/${workspaceId}/service-accounts`,
     );
+    return body.service_accounts;
   }
 
   /** Create a service account. Returns the plaintext token once. */
@@ -108,9 +110,10 @@ export class ControlKeelClient {
 
   /** List webhooks for a workspace. */
   async listWebhooks(workspaceId: string): Promise<Webhook[]> {
-    return this.get<Webhook[]>(
+    const body = await this.get<{ webhooks: Webhook[] }>(
       `/api/v1/workspaces/${workspaceId}/webhooks`,
     );
+    return body.webhooks;
   }
 
   /** Create a webhook. */
@@ -146,9 +149,9 @@ export class ControlKeelClient {
 
   // ── Policy sets ───────────────────────────────────────────────────
 
-  /** List policy sets for a workspace. */
-  async listPolicySets(workspaceId: string): Promise<PolicySet[]> {
-    return this.get<PolicySet[]>(
+  /** List the policy sets applied to a workspace, and those available to it. */
+  async listPolicySets(workspaceId: string): Promise<PolicySetList> {
+    return this.get<PolicySetList>(
       `/api/v1/workspaces/${workspaceId}/policy-sets`,
     );
   }
