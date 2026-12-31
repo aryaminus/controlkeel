@@ -28,6 +28,7 @@ defmodule ControlKeel.CLI do
   alias ControlKeel.CLI.SetupAdvisor
   alias ControlKeel.Skills
   alias ControlKeel.Project.WorkspaceContext
+  alias ControlKeel.UserConfig
   alias ControlKeel.Utils.Yaml, as: UtilsYaml
 
   def standalone_argv do
@@ -53,6 +54,12 @@ defmodule ControlKeel.CLI do
   def server_mode?(%{command: :serve}), do: true
   def server_mode?(_parsed), do: false
 
+  defp run_command_reporting_config_errors(parsed, project_root) do
+    run_command(parsed, project_root)
+  rescue
+    error in UserConfig.Error -> {:error, Exception.message(error)}
+  end
+
   def execute(parsed, opts \\ []) do
     if json_mode?(parsed) do
       Logger.configure(level: :error)
@@ -67,7 +74,7 @@ defmodule ControlKeel.CLI do
       |> Keyword.get_lazy(:project_root, &ControlKeel.Runtime.Defaults.governed_root/0)
       |> Root.resolve()
 
-    case run_command(parsed, project_root) do
+    case run_command_reporting_config_errors(parsed, project_root) do
       {:ok, lines} ->
         lines = maybe_wrap_success_envelope(parsed, lines)
         Enum.each(List.wrap(lines), printer)
@@ -2759,7 +2766,7 @@ defmodule ControlKeel.CLI do
     command = command_spec[:command] || command_spec["command"]
     args = command_spec[:args] || command_spec["args"] || []
 
-    existing = read_json_map(config_path)
+    existing = UserConfig.read_map!(config_path)
 
     updated =
       if ide_key in ["opencode", "kilo"] do
@@ -2801,19 +2808,6 @@ defmodule ControlKeel.CLI do
          "attached_at" =>
            DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
        }}
-    end
-  end
-
-  def read_json_map(path) do
-    case File.read(path) do
-      {:ok, contents} ->
-        case Jason.decode(contents) do
-          {:ok, %{} = decoded} -> decoded
-          _ -> %{}
-        end
-
-      _ ->
-        %{}
     end
   end
 
@@ -2932,11 +2926,7 @@ defmodule ControlKeel.CLI do
     command = command_spec[:command] || command_spec["command"]
     args = command_spec[:args] || command_spec["args"] || []
 
-    existing =
-      case File.read(config_path) do
-        {:ok, c} -> Jason.decode(c) |> elem(1)
-        _ -> %{}
-      end || %{}
+    existing = UserConfig.read_map!(config_path)
 
     servers = Map.get(existing, "mcpServers", [])
     filtered = Enum.reject(servers, &(Map.get(&1, "name") == server_name))
@@ -2967,7 +2957,7 @@ defmodule ControlKeel.CLI do
     args = command_spec[:args] || command_spec["args"] || []
     config_path = goose_config_path()
 
-    existing = read_yaml_file(config_path)
+    existing = UserConfig.read_map!(config_path, :yaml)
 
     extension =
       %{
@@ -3003,13 +2993,6 @@ defmodule ControlKeel.CLI do
          "attached_at" =>
            DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
        }}
-    end
-  end
-
-  def read_yaml_file(path) do
-    case YamlElixir.read_from_file(path) do
-      {:ok, value} when is_map(value) -> value
-      _ -> %{}
     end
   end
 

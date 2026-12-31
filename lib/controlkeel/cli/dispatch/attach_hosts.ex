@@ -358,36 +358,25 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
          {:ok, agent_key, attrs} <- resolve_attached(agent, binding) do
       mcp_removed = remove_mcp_registration(agent_key, attrs, root)
       shared_in_use = skill_dirs_in_use(binding, agent_key, root)
-      removed_paths = cleanup_agent_artifacts(attrs, root, options[:force], shared_in_use)
+
+      removed_paths =
+        cleanup_agent_artifacts(attrs, root, options[:force], shared_in_use) ++
+          remove_installed_bundle(binding, agent_key, attrs, root)
 
       updated_binding = remove_agent_from_binding(binding, agent_key)
       remaining = map_size(updated_binding["attached_agents"] || %{})
 
-      binding_removed =
-        if remaining == 0 and not options[:keep_binding] do
-          cleanup_binding_dir(root)
-        else
-          false
-        end
-
+      # The binding and the project database in the same folder belong to
+      # `init`, not to attach, so detaching the last host leaves both in place.
       {:ok, _binding} =
-        if remaining > 0 do
-          Binding.write_effective(
-            updated_binding,
-            root,
-            mode: binding_write_mode(updated_binding)
-          )
-        else
-          {:ok, updated_binding}
-        end
+        Binding.write_effective(updated_binding, root, mode: binding_write_mode(updated_binding))
 
       payload = %{
         "agent" => agent_key,
         "scope" => attrs["scope"] || "project",
         "remaining_attached_agents" => remaining,
-        "removed_paths" => removed_paths,
-        "mcp_registration_removed" => mcp_removed,
-        "binding_removed" => binding_removed
+        "removed_paths" => Enum.uniq(removed_paths),
+        "mcp_registration_removed" => mcp_removed
       }
 
       detach_response(format, payload)
@@ -951,17 +940,101 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
 
   defp path_within_root?(root, path), do: path == root or String.starts_with?(path, root <> "/")
 
-  defp cleanup_binding_dir(root) do
-    binding_dir = Path.join(Path.expand(root), "controlkeel")
+  # Hosts whose attach step does not record an install target in the binding.
+  @default_install_targets %{
+    "claude_code" => "claude-standalone",
+    "cursor" => "cursor-native",
+    "windsurf" => "windsurf-native",
+    "goose" => "goose-native",
+    "continue" => "continue-native"
+  }
 
-    if File.dir?(binding_dir) do
-      File.rm_rf!(binding_dir)
-      true
+  # Attach stages every bundle in `controlkeel/dist/<target>` and copies it into
+  # the project, so a project file that is still byte-identical to its staged
+  # copy is ours to remove. Anything edited since is left alone, as is anything
+  # another attached host also installed.
+  defp remove_installed_bundle(binding, agent_key, attrs, root) do
+    root = Path.expand(root)
+    target = install_target(agent_key, attrs)
+
+    others =
+      binding |> Map.get("attached_agents", %{}) |> Map.delete(agent_key)
+
+    other_targets = for {key, other} <- others, do: install_target(key, other)
+
+    keep =
+      other_targets
+      |> Enum.flat_map(&(root |> bundle_dir(&1) |> bundle_files()))
+      |> MapSet.new()
+
+    dir = bundle_dir(root, target)
+
+    removed =
+      for relative <- bundle_files(dir),
+          not MapSet.member?(keep, relative),
+          others == %{} or not String.starts_with?(relative, ".agents/"),
+          path = Path.join(root, relative),
+          unchanged_copy?(path, Path.join(dir, relative)),
+          File.rm(path) == :ok do
+        prune_empty_parents(Path.dirname(path), root)
+        path
+      end
+
+    # The skill manifest is written at install time, so it is not in the bundle.
+    skills =
+      if others == %{},
+        do: do_cleanup_artifact(:skill_dir, Path.join(root, ".agents/skills"), false),
+        else: []
+
+    prune_empty_parents(Path.join(root, ".agents/skills"), root)
+
+    # Several hosts share the project's `.mcp.json`, so its entry goes last.
+    shared_mcp =
+      if others == %{} do
+        Skills.Installer.remove_managed_instructions(root)
+        cleanup_json_mcp_file(Path.join(root, ".mcp.json"), "controlkeel")
+      else
+        []
+      end
+
+    if dir && target not in other_targets, do: File.rm_rf(dir)
+
+    removed ++ skills ++ shared_mcp
+  end
+
+  defp install_target(agent_key, attrs),
+    do: attrs["target"] || Map.get(@default_install_targets, agent_key)
+
+  defp bundle_dir(root, target) when is_binary(target) do
+    if target =~ ~r/\A[a-z0-9][a-z0-9-]*\z/, do: Path.join([root, "controlkeel", "dist", target])
+  end
+
+  defp bundle_dir(_root, _target), do: nil
+
+  defp bundle_files(nil), do: []
+
+  defp bundle_files(dir) do
+    dir
+    |> Path.join("**")
+    |> Path.wildcard(match_dot: true)
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.map(&Path.relative_to(&1, dir))
+  end
+
+  defp unchanged_copy?(path, staged) do
+    with {:ok, %{type: :regular}} <- File.lstat(path),
+         {:ok, body} <- File.read(path) do
+      {:ok, body} == File.read(staged)
     else
-      false
+      _ -> false
     end
-  rescue
-    _ -> false
+  end
+
+  defp prune_empty_parents(dir, root) do
+    if dir != root and String.starts_with?(dir, root <> "/") and
+         File.rmdir(dir) in [:ok, {:error, :enoent}],
+       do: prune_empty_parents(Path.dirname(dir), root),
+       else: :ok
   end
 
   defp detach_response("json", payload), do: {:ok, [Jason.encode!(payload, pretty: true)]}
@@ -971,7 +1044,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
       "Detached #{payload["agent"]} (scope: #{payload["scope"]}).",
       if(payload["remaining_attached_agents"] > 0,
         do: "Remaining attached agents: #{payload["remaining_attached_agents"]}",
-        else: "No agents remaining. Binding directory cleaned up."
+        else: "No agents remaining. The project binding and its history were kept."
       )
     ]
 

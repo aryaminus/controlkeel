@@ -99,7 +99,7 @@ defmodule ControlKeel.CLI.DetachTest do
         {"kiro", %{"ide" => "kiro", "scope" => "project", "shared_skills_destination" => shared}}
       ])
 
-    run_detach(tmp, "kiro", %{keep_binding: true})
+    run_detach(tmp, "kiro")
 
     refute File.exists?(Path.join(shared, "align"))
     refute File.exists?(Path.join(shared, ".controlkeel-skills.json"))
@@ -261,6 +261,52 @@ defmodule ControlKeel.CLI.DetachTest do
     attach_payload = Jason.decode!(attach_output)
     assert attach_payload["status"] == "ok"
     assert is_list(attach_payload["data"]["attached_agents"])
+  end
+
+  test "attach then detach returns the project to its own files and keeps its history", %{
+    tmp: tmp
+  } do
+    notes = "# Équipe 🚀\n\nKeep this.\n"
+    File.write!(Path.join(tmp, "AGENTS.md"), notes)
+    mcp = Path.join(tmp, ".mcp.json")
+    File.write!(mcp, ~s({"mcpServers":{"mine":{"command":"true"}}}))
+    database = Path.join(tmp, "controlkeel/controlkeel.db")
+    File.write!(database, "history")
+
+    capture_io(fn ->
+      assert 0 ==
+               CLI.execute(
+                 %{command: :attach, args: ["roo-code"], options: %{project_root: tmp}},
+                 project_root: tmp
+               )
+    end)
+
+    assert File.exists?(Path.join(tmp, ".agents/skills/align/SKILL.md"))
+    assert File.read!(Path.join(tmp, "AGENTS.md")) =~ "Équipe 🚀"
+    assert Map.has_key?(Jason.decode!(File.read!(mcp))["mcpServers"], "controlkeel")
+
+    edited =
+      tmp |> Path.join(".roo/**/*.md") |> Path.wildcard(match_dot: true) |> List.first()
+
+    File.write!(edited, "mine now")
+
+    run_detach(tmp, "roo-code")
+
+    refute File.exists?(Path.join(tmp, ".agents"))
+    assert File.read!(Path.join(tmp, "AGENTS.md")) == notes
+
+    assert Jason.decode!(File.read!(mcp)) == %{
+             "mcpServers" => %{"mine" => %{"command" => "true"}}
+           }
+
+    assert tmp
+           |> Path.join(".roo/**")
+           |> Path.wildcard(match_dot: true)
+           |> Enum.filter(&File.regular?/1) == [edited]
+
+    assert File.read!(database) == "history"
+    assert {:ok, %{"attached_agents" => agents}, _session} = Local.load(tmp)
+    assert agents == %{}
   end
 
   test "detaching an agent that was never attached reports a clear error", %{tmp: tmp} do
