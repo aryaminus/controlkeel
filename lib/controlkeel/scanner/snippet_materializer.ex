@@ -50,9 +50,20 @@ defmodule ControlKeel.Scanner.SnippetMaterializer do
         {:ok, acc, status}
     after
       timeout_ms ->
-        Port.close(port)
+        # Closing the port alone would leave the scanner running.
+        with {:os_pid, os_pid} <- Port.info(port, :os_pid),
+             do: ControlKeel.OsProcess.terminate_tree(os_pid)
+
+        close(port)
         {:timeout, temp_dir}
     end
+  end
+
+  # The port may already have closed itself when the process ended.
+  defp close(port) do
+    Port.close(port)
+  rescue
+    ArgumentError -> :ok
   end
 
   def cleanup(temp_dir) when is_binary(temp_dir), do: File.rm_rf(temp_dir)

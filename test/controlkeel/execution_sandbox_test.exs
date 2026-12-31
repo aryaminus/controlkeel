@@ -106,6 +106,41 @@ defmodule ControlKeel.ExecutionSandboxTest do
     end
   end
 
+  describe "deadlines" do
+    test "a stuck nono run is stopped", %{tmp_dir: tmp_dir} do
+      fake_command(tmp_dir, "nono", "exec sleep 60")
+
+      assert {:ok, %{exit_status: 124, timed_out: true}} =
+               ExecutionSandbox.Nono.run("codex", ["exec"], cwd: tmp_dir, timeout_ms: 300)
+    end
+
+    test "a stuck docker run is stopped, and so is its container", %{tmp_dir: tmp_dir} do
+      log = Path.join(tmp_dir, "docker.log")
+
+      fake_command(tmp_dir, "docker", """
+      echo "$*" >> "#{log}"
+      [ "$1" = run ] && exec sleep 60
+      exit 0
+      """)
+
+      assert {:ok, %{exit_status: 124, timed_out: true}} =
+               ExecutionSandbox.Docker.run("codex", ["exec"], timeout_ms: 300)
+
+      calls = File.read!(log)
+      assert [_, name] = Regex.run(~r/^run --name (controlkeel-\S+)/m, calls)
+      assert calls =~ "kill #{name}"
+    end
+
+    test "a missing docker is reported, not raised", %{tmp_dir: tmp_dir} do
+      previous = System.get_env("PATH")
+      System.put_env("PATH", tmp_dir)
+      on_exit(fn -> System.put_env("PATH", previous) end)
+
+      refute ExecutionSandbox.Docker.available?()
+      assert {:error, {:image_unavailable, _}} = ExecutionSandbox.Docker.run("codex", [], [])
+    end
+  end
+
   describe "adapter resolution" do
     test "resolves local by default" do
       adapter = ExecutionSandbox.resolve_adapter(sandbox: "local")
@@ -168,6 +203,18 @@ defmodule ControlKeel.ExecutionSandboxTest do
     test "defaults to local when config file does not exist" do
       assert ExecutionSandbox.adapter_name([]) == "local"
     end
+  end
+
+  defp fake_command(tmp_dir, name, body) do
+    bin = Path.join(tmp_dir, "fake-#{name}")
+    File.mkdir_p!(bin)
+    path = Path.join(bin, name)
+    File.write!(path, "#!/usr/bin/env sh\n" <> body <> "\n")
+    File.chmod!(path, 0o755)
+
+    previous = System.get_env("PATH")
+    System.put_env("PATH", "#{bin}:#{previous}")
+    on_exit(fn -> System.put_env("PATH", previous) end)
   end
 
   defp with_fake_nono(tmp_dir) do
