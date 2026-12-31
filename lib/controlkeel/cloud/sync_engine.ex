@@ -121,6 +121,9 @@ defmodule ControlKeel.Cloud.SyncEngine do
     {result, finished_state}
   end
 
+  # A failed pull is reported inside an `:ok` result. Advancing past it would
+  # skip every record that changed in that window.
+  defp maybe_advance_cursor(prior, {:ok, %{pull: %{error: _}}}, _started_at), do: prior
   defp maybe_advance_cursor(_prior, {:ok, _}, started_at), do: started_at
   defp maybe_advance_cursor(prior, _err, _started_at), do: prior
 

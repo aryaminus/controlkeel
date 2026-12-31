@@ -2,7 +2,7 @@ defmodule ControlKeel.Cloud.SyncEngineTest do
   use ControlKeel.DataCase, async: false
 
   alias ControlKeel.Cloud.SyncEngine
-  alias ControlKeel.Cloud.Workspace.Identity
+  alias ControlKeel.Cloud.Workspace.{Identity, KeyRegistry}
 
   setup do
     tmp_home =
@@ -78,6 +78,52 @@ defmodule ControlKeel.Cloud.SyncEngineTest do
       assert {:error, :already_syncing} == result
 
       GenServer.stop(pid, :normal)
+    end
+  end
+
+  describe "a failed pull" do
+    test "keeps the cursor so the window is fetched again" do
+      previous = Application.get_env(:controlkeel, :cloud_sync_http_module)
+      Application.put_env(:controlkeel, :cloud_sync_http_module, ControlKeel.FailingPullHTTP)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:controlkeel, :cloud_sync_http_module, previous),
+          else: Application.delete_env(:controlkeel, :cloud_sync_http_module)
+      end)
+
+      {:ok, identity} = Identity.load()
+
+      workspace = ControlKeel.MissionFixtures.workspace_fixture()
+
+      {:ok, key} =
+        KeyRegistry.enroll(%{
+          workspace_id: identity.workspace_id,
+          public_key: identity.public_key,
+          algorithm: identity.algorithm,
+          fingerprint: identity.fingerprint,
+          name: "laptop",
+          org_id: nil
+        })
+
+      key
+      |> Ecto.Changeset.change(mission_workspace_id: workspace.id)
+      |> ControlKeel.Repo.update!()
+
+      pid =
+        start_supervised!(%{
+          id: :failed_pull_engine,
+          start: {GenServer, :start_link, [SyncEngine, [interval_ms: 60_000]]}
+        })
+
+      cursor = ~U[2026-01-01 00:00:00Z]
+
+      :sys.replace_state(pid, fn state ->
+        %{state | endpoint: "http://cloud.test/sync", last_synced_at: cursor}
+      end)
+
+      assert {:ok, %{pull: %{error: "cloud returned 503"}}} = SyncEngine.force_sync(pid)
+      assert :sys.get_state(pid).last_synced_at == cursor
     end
   end
 

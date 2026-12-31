@@ -251,6 +251,36 @@ defmodule ControlKeel.PlatformTest do
     assert Enum.any?(deliveries, &(&1.event == "task.completed"))
   end
 
+  test "a JSON reply is recorded and an error reply is retried, then marked failed" do
+    reply = Jason.encode!(%{"received" => String.duplicate("e\u0301", 500)})
+
+    for {status, expected, attempts} <- [{200, "delivered", 1}, {500, "failed", 3}] do
+      workspace = workspace_fixture()
+      bypass = Bypass.open()
+
+      webhook_fixture(%{
+        workspace_id: workspace.id,
+        url: "http://localhost:#{bypass.port}/hooks",
+        subscribed_events: "task.completed"
+      })
+
+      Bypass.expect(bypass, "POST", "/hooks", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.send_resp(status, reply)
+      end)
+
+      Platform.emit_event("task.completed", %{"workspace_id" => workspace.id}, async: false)
+
+      assert [delivery] = Platform.list_deliveries(workspace.id)
+      assert delivery.status == expected
+      assert delivery.response_code == status
+      assert String.starts_with?(reply, delivery.response_body)
+      assert length(String.codepoints(delivery.response_body)) == 255
+      assert delivery.attempts == attempts
+    end
+  end
+
   test "exports audit logs and persists pdf export metadata" do
     session = session_fixture()
     _finding = finding_fixture(%{session: session})
