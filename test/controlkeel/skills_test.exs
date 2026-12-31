@@ -1960,7 +1960,9 @@ defmodule ControlKeel.SkillsTest do
       File.write!(fake_bin, "#!/bin/sh\nprintf '%s\\n' \"$FAKE_RESULT\"\n")
       File.chmod!(fake_bin, 0o755)
 
-      decision = fn format, mode, allow ->
+      claude_code = [{"CLAUDECODE", "1"}, {"CURSOR_VERSION", nil}]
+
+      decision = fn format, mode, allow, host, extra ->
         hook = Path.join(tmp_dir, "ask-#{format}.sh")
         File.write!(hook, Exporter.shell_gate_hook_contents(format))
 
@@ -1971,11 +1973,14 @@ defmodule ControlKeel.SkillsTest do
             findings: [%{decision: "block", rule_id: "demo.rule", plain_message: "Demo."}]
           })
 
-        input = Jason.encode!(%{permission_mode: mode, tool_input: %{command: "git push"}})
+        input =
+          Jason.encode!(
+            Map.merge(%{permission_mode: mode, tool_input: %{command: "git push"}}, extra)
+          )
 
         {out, 0} =
           System.cmd("sh", ["-c", ~s(printf '%s' "$1" | sh "$2"), "_", input, hook],
-            env: [{"CONTROLKEEL_BIN", fake_bin}, {"FAKE_RESULT", result}]
+            env: [{"CONTROLKEEL_BIN", fake_bin}, {"FAKE_RESULT", result} | host]
           )
 
         out |> Jason.decode!() |> get_in(["hookSpecificOutput", "permissionDecision"])
@@ -1984,14 +1989,27 @@ defmodule ControlKeel.SkillsTest do
       allow = "controlkeel allow 1"
 
       for mode <- ~w(default acceptEdits auto),
-          do: assert(decision.(:claude_code, mode, allow) == "ask", mode)
+          do: assert(decision.(:claude_code, mode, allow, claude_code, %{}) == "ask", mode)
 
       # Unverified modes, and blocks nobody may allow, stay denied.
       for mode <- ["plan", "dontAsk", "bypassPermissions", "new-mode", nil],
-          do: assert(decision.(:claude_code, mode, allow) == "deny", inspect(mode))
+          do:
+            assert(
+              decision.(:claude_code, mode, allow, claude_code, %{}) == "deny",
+              inspect(mode)
+            )
 
-      assert decision.(:claude_code, "default", nil) == "deny"
-      assert decision.(:claude, "default", allow) == "deny"
+      assert decision.(:claude_code, "default", nil, claude_code, %{}) == "deny"
+      assert decision.(:claude, "default", allow, claude_code, %{}) == "deny"
+
+      # Other hosts load Claude's hooks, and may run a command a hook asks about.
+      not_claude = [{"CLAUDECODE", nil}]
+      cursor = [{"CLAUDECODE", "1"}, {"CURSOR_VERSION", "3.21"}]
+      by_input = %{cursor_version: "3.21"}
+
+      assert decision.(:claude_code, "default", allow, not_claude, %{}) == "deny"
+      assert decision.(:claude_code, "default", allow, cursor, %{}) == "deny"
+      assert decision.(:claude_code, "default", allow, claude_code, by_input) == "deny"
     end
 
     test "roo install leaves a user's similarly named mode alone", %{tmp_dir: tmp_dir} do
