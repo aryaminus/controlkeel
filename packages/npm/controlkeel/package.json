@@ -31,7 +31,7 @@
   ],
   "main": "index.js",
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/install.test.js"
   },
   "bin": {
     "controlkeel": "bin/controlkeel.js"

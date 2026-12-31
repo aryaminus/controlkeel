@@ -452,9 +452,11 @@ jobs:
             FAIL=1
           fi
 
-          # Run it the way a user would: a listed package does not prove that
-          # its binary download and checksum work.
-          if INSTALLED=$(node packages/npm/controlkeel/bin/controlkeel.js version) \
+          # Install the published package the way a user would: being listed
+          # does not prove that its binary download and checksum work.
+          TRY_DIR=$(mktemp -d)
+          if npm install --prefix "$TRY_DIR" --registry=https://registry.npmjs.org "${NPM_NAME}@${VERSION}" \
+            && INSTALLED=$("$TRY_DIR/node_modules/.bin/controlkeel" version) \
             && echo "$INSTALLED" | grep -qF "${VERSION}"; then
             echo "PASS  npm bootstrap runs ${INSTALLED}"
           else
