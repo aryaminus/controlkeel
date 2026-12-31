@@ -132,11 +132,16 @@ defmodule ControlKeel.Scanner.Entropy do
   # A full commit id handed to a Git command that reads or moves to a revision.
   defp git_revision?(content, candidate) do
     Regex.match?(~r/^[0-9a-f]{40}$/, candidate) and
-      Regex.match?(
-        ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{candidate}(?![0-9A-Za-z@])/,
-        content
-      ) and
+      git_revision_argument?(content, candidate) and
       not credential_value?(content, candidate)
+  end
+
+  # `argument` is a pattern for the commit id, or for the variable that holds it.
+  defp git_revision_argument?(content, argument) do
+    Regex.match?(
+      ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{argument}(?![0-9A-Za-z@])/,
+      content
+    )
   end
 
   # A full commit id kept in a variable that a Git command then reads:
@@ -144,7 +149,9 @@ defmodule ControlKeel.Scanner.Entropy do
   defp git_revision_variable?(content, candidate) do
     with {name, value} when is_binary(name) <- split_name(candidate),
          true <- Regex.match?(~r/^[0-9a-f]{40}$/, value) do
-      Regex.match?(~r/\bgit\s[^\n;|&]*\$\{?#{Regex.escape(name)}\b/, content) and
+      name = Regex.escape(name)
+
+      git_revision_argument?(content, "\\$(?:#{name}\\b|\\{#{name}\\})") and
         not credential_value?(content, candidate)
     else
       _ -> false

