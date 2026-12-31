@@ -96,6 +96,52 @@ defmodule ControlKeel.Scanner.FastPathTest do
     assert is_binary(clean_finding.metadata["recovery_guidance"])
   end
 
+  describe "rm -rf" do
+    test "on a named folder or inside a temporary directory is not flagged" do
+      for content <- [
+            "rm -rf .cache build",
+            "rm -rf .expo/types",
+            "rm -rf /tmp/build-1.2.0 /private/tmp/dev/out/chain-*",
+            ~s(rm -rf "/tmp/build")
+          ] do
+        refute rm_flagged?(content), content
+      end
+    end
+
+    test "is flagged on broad targets, in any spelling" do
+      for content <- [
+            "rm -rf /",
+            "rm -fr /",
+            "rm -r -f /",
+            "rm -Rf ./src",
+            ~s(rm -rf "/"),
+            "rm -rf *",
+            "rm -rf .",
+            "rm -rf ..",
+            "rm -rf ../other",
+            "rm -rf .git",
+            "rm -rf ~",
+            "rm -rf ~/",
+            "rm -rf $HOME",
+            "rm -rf /home/dev/project",
+            "rm -rf /tmp",
+            "rm -rf /tmp/*",
+            "rm -rf /tmp/../etc",
+            "rm -rf /tmp/a /etc",
+            "rm -rf /tmp/a; rm -rf /etc"
+          ] do
+        assert rm_flagged?(content), content
+      end
+    end
+
+    defp rm_flagged?(content) do
+      %{"kind" => "shell", "content" => content}
+      |> FastPath.scan()
+      |> Map.fetch!(:findings)
+      |> Enum.any?(&(&1.rule_id == "destructive.shell.rm_rf_repo_scope"))
+    end
+  end
+
   test "does not flag path-scoped git restore commands as repo-wide destructive cleanup" do
     result =
       FastPath.scan(%{

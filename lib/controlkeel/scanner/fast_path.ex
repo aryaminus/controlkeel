@@ -49,9 +49,14 @@ defmodule ControlKeel.Scanner.FastPath do
     },
     %{
       id: "destructive.shell.rm_rf_repo_scope",
+      # Recursive and forced, in any spelling (`-rf`, `-fr`, `-r -f`), on `*`,
+      # `./x`, `.`, `..`, `.git`, an absolute path or the home directory. A
+      # named hidden folder such as `.cache` is a reviewed path like any other.
       regex:
         Regex.compile!(
-          "\\brm\\s+-rf\\b[^\\n;|&]*(?:\\s+\\*|\\s+\\./|\\s+\\.\\b|\\s+\\.[/][^;\\n|&]*|\\s+/)"
+          "\\brm(?=[^\\n;|&]*\\s-\\w*[rR])(?=[^\\n;|&]*\\s-\\w*f)[^\\n;|&]*\\s[\"']?" <>
+            "(?:\\*|/|\\.{1,2}/|\\.{1,2}(?![\\w.-])|\\.git(?![\\w.-])|" <>
+            "(?:~|\\$HOME|\\$\\{HOME\\})/?(?:\\*|[\"'\\s]|$))[^\\n;|&]*"
         ),
       message:
         "Broad `rm -rf` scope can remove large parts of the repo or filesystem in a single step.",
@@ -373,7 +378,10 @@ defmodule ControlKeel.Scanner.FastPath do
        when is_binary(content) do
     @destructive_shell_patterns
     |> Enum.flat_map(fn pattern ->
-      case Regex.run(pattern.regex, content) do
+      pattern.regex
+      |> Regex.scan(content)
+      |> Enum.find(fn [match | _rest] -> not temporary_cleanup?(pattern.id, match) end)
+      |> case do
         nil ->
           []
 
@@ -392,6 +400,28 @@ defmodule ControlKeel.Scanner.FastPath do
   end
 
   defp destructive_shell_findings(_normalized), do: []
+
+  # `rm -rf` where every target is something inside a temporary directory. The
+  # directory itself, `/tmp/*` and any path with `..` still count.
+  defp temporary_cleanup?("destructive.shell.rm_rf_repo_scope", match) do
+    targets =
+      match
+      |> String.split()
+      |> Enum.drop(1)
+      |> Enum.reject(&String.starts_with?(&1, "-"))
+      |> Enum.map(&String.trim(&1, "\""))
+      |> Enum.map(&String.trim(&1, "'"))
+
+    targets != [] and
+      Enum.all?(targets, fn target ->
+        Regex.match?(
+          ~r{^(?:/private)?/(?:tmp|var/tmp|var/folders/[^/*]+/[^/*]+/T)/[A-Za-z0-9_.][^$`<>()]*$},
+          target
+        ) and not String.contains?(target, "..") and not String.ends_with?(target, "/.")
+      end)
+  end
+
+  defp temporary_cleanup?(_id, _match), do: false
 
   defp security_workflow_findings(normalized) do
     kind = normalized["kind"] || "code"
