@@ -39,8 +39,19 @@ defmodule ControlKeel.MCP.ProtocolInitializeTest do
                "jsonrpc" => "2.0",
                "id" => 2,
                "method" => "initialize",
-               "params" => %{"protocolVersion" => "2099-01-01"}
+               "params" => %{"protocolVersion" => "not-a-version"}
              })
+  end
+
+  test "a newer client gets the newest version we support" do
+    request = %{
+      "jsonrpc" => "2.0",
+      "id" => 1,
+      "method" => "initialize",
+      "params" => %{"protocolVersion" => "2025-11-25"}
+    }
+
+    assert %{"result" => %{"protocolVersion" => "2025-06-18"}} = Protocol.handle_request(request)
   end
 
   test "handle_json rejects an empty JSON-RPC batch array" do

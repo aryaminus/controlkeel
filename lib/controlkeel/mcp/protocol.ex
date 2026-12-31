@@ -2900,7 +2900,16 @@ defmodule ControlKeel.MCP.Protocol do
   defp resource_response(id, {:error, reason}), do: error_response(id, -32000, inspect(reason))
 
   defp negotiate_mcp_protocol_version(v) when is_binary(v) and v != "" do
-    if v in supported_mcp_protocol_versions(), do: v, else: default_mcp_protocol_version()
+    supported = supported_mcp_protocol_versions()
+    latest = List.last(supported)
+
+    cond do
+      v in supported -> v
+      # A newer client is answered with the newest version we have, not the oldest.
+      # Versions are dates, so they compare as text.
+      v =~ ~r/^\d{4}-\d\d-\d\d$/ and v > latest -> latest
+      true -> default_mcp_protocol_version()
+    end
   end
 
   defp negotiate_mcp_protocol_version(_), do: default_mcp_protocol_version()

@@ -122,17 +122,33 @@ defmodule ControlKeel.MCP.AskPersonTest do
 
   test "only hosts that put the question to a person get the tool" do
     params = fn name, capabilities ->
-      %{"clientInfo" => %{"name" => name}, "capabilities" => capabilities}
+      %{
+        "clientInfo" => %{"name" => name},
+        "capabilities" => capabilities
+      }
     end
 
     for name <- ["claude-code", "codex-mcp-client", "cursor-vscode", "Visual Studio Code"],
-        do: assert(AskPerson.supported?(params.(name, %{"elicitation" => %{}})), name)
+        do:
+          assert(AskPerson.supported?(params.(name, %{"elicitation" => %{}}), "2025-06-18"), name)
 
-    refute AskPerson.supported?(params.("github-copilot-cli", %{"elicitation" => %{}}))
-    refute AskPerson.supported?(params.("opencode", %{"elicitation" => %{}}))
-    refute AskPerson.supported?(params.("unknown", %{"elicitation" => %{}}))
-    refute AskPerson.supported?(params.("claude-code", %{}))
-    refute AskPerson.supported?(params.("claude-code", %{"elicitation" => %{"url" => %{}}}))
+    refute AskPerson.supported?(
+             params.("github-copilot-cli", %{"elicitation" => %{}}),
+             "2025-06-18"
+           )
+
+    refute AskPerson.supported?(params.("opencode", %{"elicitation" => %{}}), "2025-06-18")
+    refute AskPerson.supported?(params.("unknown", %{"elicitation" => %{}}), "2025-06-18")
+    refute AskPerson.supported?(params.("claude-code", %{}), "2025-06-18")
+
+    refute AskPerson.supported?(
+             params.("claude-code", %{"elicitation" => %{"url" => %{}}}),
+             "2025-06-18"
+           )
+
+    client = params.("claude-code", %{"elicitation" => %{}})
+    refute AskPerson.supported?(client, "2025-03-26")
+    refute AskPerson.supported?(client, nil)
   end
 
   test "the server asks the host and waits for its answer", %{session: session} do
@@ -165,8 +181,8 @@ defmodule ControlKeel.MCP.AskPersonTest do
       "id" => 1,
       "method" => "initialize",
       "params" => %{
-        "protocolVersion" => "2025-06-18",
-        "clientInfo" => %{"name" => "codex-mcp-client"},
+        "protocolVersion" => "2025-11-25",
+        "clientInfo" => %{"name" => "claude-code"},
         "capabilities" => %{"elicitation" => %{}}
       }
     })
