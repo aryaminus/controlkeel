@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.59 — 2026-12-31
+
+### What's changed
+
+- fix(audit): replace the broken PDF export with HTML (#420)
+
 ## v0.4.58 — 2026-12-31
 
 ### What's changed
