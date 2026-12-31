@@ -53,4 +53,71 @@ defmodule ControlKeel.Scanner.PatternsTest do
 
     refute Enum.any?(findings, &(&1.rule_id == "secret.hardcoded_credential"))
   end
+
+  # Built from parts, so the fixtures don't look like credentials in source.
+  @fake String.duplicate("hunter2", 2)
+  @tag_open Enum.join(["<", "script"])
+
+  defp flagged?(content, rules, rule_id, input \\ %{"kind" => "shell"}) do
+    content |> Patterns.detect(input, rules) |> Enum.any?(&(&1.rule_id == rule_id))
+  end
+
+  defp assign(name, value), do: "export " <> name <> "=" <> value
+
+  test "shell values read at run time are not hardcoded credentials", %{rules: rules} do
+    for value <- [~S|"$(cat /run/secrets/session)"|, ~S|"$SESSION_VALUE"|, ~S|"${CI_VALUE}"|] do
+      content = assign("ADMIN_PASSWORD", value)
+      refute flagged?(content, rules, "secret.hardcoded_credential"), content
+
+      refute flagged?(content, rules, "secret.hardcoded_credential", %{
+               "kind" => "code",
+               "path" => "deploy.sh"
+             })
+    end
+  end
+
+  test "literal values in shell are still hardcoded credentials", %{rules: rules} do
+    for value <- [
+          ~s|"#{@fake}"|,
+          ~S|'$SESSION_VALUE'|,
+          ~s|"$(echo #{@fake})"|,
+          ~s|"$(cat x; echo #{@fake})"|,
+          ~s|"${X:-#{@fake}}"|,
+          ~s|"$(cat x)#{@fake}"|,
+          ~s|"$lower-#{@fake}"|
+        ] do
+      content = assign("ADMIN_PASSWORD", value)
+      assert flagged?(content, rules, "secret.hardcoded_credential"), content
+    end
+  end
+
+  test "shell expansion is not exempt in other languages", %{rules: rules} do
+    content = assign("ADMIN_PASSWORD", ~S|"$SESSION_VALUE"|)
+    input = %{"kind" => "code", "path" => "settings.py"}
+    assert flagged?(content, rules, "secret.hardcoded_credential", input)
+  end
+
+  test "a runtime value does not hide a literal after it", %{rules: rules} do
+    shell = assign("A_TOKEN", ~S|"$CI_VALUE"|) <> "; " <> assign("B_TOKEN", ~s|"#{@fake}"|)
+    assert flagged?(shell, rules, "secret.hardcoded_credential")
+
+    elixir = assign("a_token", ~S|"#{fetch()}"|) <> "; " <> assign("b_token", ~s|"#{@fake}"|)
+    assert flagged?(elixir, rules, "secret.hardcoded_credential", %{"kind" => "code"})
+  end
+
+  test "regexes that look for script tags are not unsafe HTML", %{rules: rules} do
+    for rest <- [".*?</script>", "[^>]*>", "\\b", "\\s+src="] do
+      content = "grep -E '" <> @tag_open <> rest <> "' page.html"
+      refute flagged?(content, rules, "security.xss_unsafe_html"), content
+    end
+  end
+
+  test "script tags are still unsafe HTML", %{rules: rules} do
+    for rest <- [">run()", " src=//x.test>", "/src=x>", "\\nsrc=x>", "\nsrc=x>", "'", ""] do
+      assert flagged?(@tag_open <> rest, rules, "security.xss_unsafe_html"), rest
+    end
+
+    both = "strip('" <> @tag_open <> ".*?>'); add('" <> @tag_open <> ">run()')"
+    assert flagged?(both, rules, "security.xss_unsafe_html")
+  end
 end

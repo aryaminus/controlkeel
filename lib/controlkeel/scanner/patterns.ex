@@ -18,22 +18,41 @@ defmodule ControlKeel.Scanner.Patterns do
     patterns
     |> Enum.map(&Regex.compile!/1)
     |> Enum.reduce_while([], fn regex, acc ->
-      case Regex.run(regex, content) do
-        nil ->
-          {:cont, acc}
-
-        [match | _rest] ->
-          if credential_rule?(rule) and interpolated_runtime_value?(match) do
-            {:cont, acc}
-          else
-            {:halt, [finding_from_match(rule, input, match)]}
-          end
+      # Look past exempt matches, so a runtime value never hides a literal
+      # credential that comes after it.
+      regex
+      |> Regex.scan(content)
+      |> Enum.find(fn [match | _rest] -> not runtime_credential?(rule, input, match) end)
+      |> case do
+        nil -> {:cont, acc}
+        [match | _rest] -> {:halt, [finding_from_match(rule, input, match)]}
       end
     end)
   end
 
   defp credential_rule?(rule) do
     rule.id in ["secret.hardcoded_credential", "software.hardcoded_credential"]
+  end
+
+  defp runtime_credential?(rule, input, match) do
+    credential_rule?(rule) and
+      (interpolated_runtime_value?(match) or
+         (shell_input?(input) and shell_runtime_value?(match)))
+  end
+
+  defp shell_input?(input) do
+    Map.get(input, "kind") == "shell" or
+      Path.extname(Map.get(input, "path") || "") in [".sh", ".bash", ".zsh"]
+  end
+
+  # A double-quoted `$OTHER`, `${OTHER}` or `$(cat file)` is read at run time.
+  # Single quotes don't expand, `${X:-default}` can hold a literal, and
+  # `$(echo ...)` or `$(printf ...)` usually does, so those still count.
+  defp shell_runtime_value?(match) do
+    Regex.match?(
+      ~r/="(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$\((?!\s*(?:echo|printf)\b)[^()|;&]*\))"$/,
+      match
+    )
   end
 
   defp interpolated_runtime_value?(match) do

@@ -45,6 +45,38 @@ defmodule ControlKeel.Scanner.EntropyTest do
       end
     end
 
+    # Built at compile time, so the fixtures don't look like secrets in source.
+    @digest Base.encode16(:crypto.hash(:md5, "fixture"), case: :lower)
+    @clip Enum.join(["aB3d", "E9fG", "2hJ"])
+    @day Enum.join(["2026", "01", "31"], "-")
+    @chapter "03-playbooks"
+
+    test "short paths, flag values, media ids and digest directories are not tokens" do
+      for content <- [
+            "jq length backups/#{@day}.json",
+            "B=backups/#{@day}.json",
+            "head #{@chapter}/launch-and-review.md",
+            "node --env-file=/private/tmp/#{@day}/s/123456/scratchpad/local.env server.js",
+            "ffprobe clips/raw/#{@clip}.mp4",
+            "node /opt/skills/2.1.0/#{@digest}/charts/scripts/check.js"
+          ] do
+        assert Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]) == [], content
+      end
+    end
+
+    test "credentials shaped like those paths are still detected" do
+      for content <- [
+            "tool --token=backups/#{@day}/qwertyuiop",
+            "tool --api-key=qwertyuiopasdfgh/#{String.duplicate("1234567890", 2)}",
+            "curl hooks/incoming/#{@clip}/send-now",
+            "curl api.example.test/v1/hooks/#{@digest}/send",
+            "echo #{@digest}",
+            "cat clips/raw/#{@clip}#{@clip}.mp4"
+          ] do
+        assert [_ | _] = Entropy.detect(content, %{"kind" => "shell"}, [@low_rule]), content
+      end
+    end
+
     test "a token inside a path is still detected" do
       for content <- [
             "curl repos/acme/aB3dE9fG2hJ4kL6mN8pQ0rS/comments",
