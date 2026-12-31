@@ -181,4 +181,37 @@ defmodule ControlKeel.Scanner.PatternsTest do
     both = "strip('" <> @tag_open <> ".*?>'); add('" <> @tag_open <> ">run()')"
     assert flagged?(both, rules, "security.xss_unsafe_html")
   end
+
+  describe "rules that look for a shape" do
+    test "leave ordinary content alone", %{rules: rules} do
+      for content <- [
+            "SELECT id FROM items WHERE state <> ? AND n < i+1",
+            "grep -E 'SELECT id FROM \\w+' notes.txt",
+            ~s(subprocess.run("git ls-files src", shell=True\)),
+            "wrongPassword: 'That password did not open the file.'",
+            "wrongPassword: 'Этот пароль не открыл файл.'"
+          ] do
+        assert Patterns.detect(content, %{"kind" => "shell"}, rules) == [], content
+      end
+    end
+
+    test "still catch the real thing", %{rules: rules} do
+      for {rule_id, content} <- [
+            {"security.sql_injection", ~s("SELECT * FROM users WHERE id=" + id)},
+            {"security.sql_injection", ~s("SELECT * FROM " + table)},
+            {"security.sql_injection", "~s(SELECT * FROM users WHERE id = ) <> id"},
+            {"security.sql_injection", ~s(`SELECT * FROM users WHERE id=${id}`)},
+            {"security.code_execution", ~s(subprocess.run(command, shell=True\))},
+            {"security.code_execution", ~s(subprocess.run("ls " + path, shell=True\))},
+            {"security.code_execution",
+             ~S|subprocess.run("printf \", %s\" " + user_input, shell=True)|},
+            {"security.code_execution", ~s(subprocess.run(f"ls {path}", shell=True\))},
+            {"secret.hardcoded_credential", "password: 'correct horse battery staple'"},
+            {"secret.hardcoded_credential", "password: 'hunter2hunter2.'"}
+          ] do
+        findings = Patterns.detect(content, %{"kind" => "code"}, rules)
+        assert Enum.any?(findings, &(&1.rule_id == rule_id)), content
+      end
+    end
+  end
 end

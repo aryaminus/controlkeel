@@ -53,7 +53,7 @@ defmodule ControlKeel.Scanner.Patterns do
 
   defp runtime_credential?(rule, input, match) do
     credential_rule?(rule) and
-      (interpolated_runtime_value?(match) or
+      (interpolated_runtime_value?(match) or sentence?(match) or
          (shell_input?(input) and shell_runtime_value?(match)))
   end
 
@@ -83,6 +83,12 @@ defmodule ControlKeel.Scanner.Patterns do
       ~r/="(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Za-z_]\w*\}|\$\(\s*(?:#{@shell_value_readers})\s*\))"$/,
       match
     )
+  end
+
+  # Interface text under a key such as `wrongPassword`: three words or more that
+  # end the way a sentence does.
+  defp sentence?(match) do
+    Regex.match?(~r/[:=]\s*["']\s*(?:[^\s"']+\s+){2,}[^\s"']+[.!?…।۔。]\s*["']$/u, match)
   end
 
   defp interpolated_runtime_value?(match) do
