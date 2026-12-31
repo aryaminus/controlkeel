@@ -43,9 +43,6 @@ jobs:
         run: python3 scripts/cross_commit_sweep.py --base "${{ steps.range.outputs.base }}" --head HEAD --output artifacts/cross-commit-sweep.md
       - name: Install dependencies
         run: mix deps.get
-      - name: Check dependencies for security advisories
-        if: ${{ !cancelled() }}
-        run: mix hex.audit
       - name: Run harness integrity checks
         run: mix test test/controlkeel/skills_test.exs test/scripts/cross_commit_sweep_test.exs
       - name: Run opt-in performance baseline
@@ -55,3 +52,7 @@ jobs:
           name: cross-commit-sweep-${{ github.run_id }}
           path: artifacts/cross-commit-sweep.md
           retention-days: 30
+      # Last, so an advisory fails the run without hiding the other results.
+      - name: Check dependencies for security advisories
+        if: ${{ !cancelled() }}
+        run: mix hex.audit
