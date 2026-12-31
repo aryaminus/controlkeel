@@ -9,7 +9,8 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  # A stopped publish would leave channels on different versions.
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -448,6 +449,16 @@ jobs:
             echo "PASS  GitHub Packages ${NPM_NAME}@${VERSION}"
           else
             echo "FAIL  GitHub Packages ${NPM_NAME}@${VERSION} not found"
+            FAIL=1
+          fi
+
+          # Run it the way a user would: a listed package does not prove that
+          # its binary download and checksum work.
+          if INSTALLED=$(node packages/npm/controlkeel/bin/controlkeel.js version) \
+            && echo "$INSTALLED" | grep -qF "${VERSION}"; then
+            echo "PASS  npm bootstrap runs ${INSTALLED}"
+          else
+            echo "FAIL  npm bootstrap could not install and run ${VERSION}"
             FAIL=1
           fi
 

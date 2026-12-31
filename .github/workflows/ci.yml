@@ -56,6 +56,7 @@ jobs:
           python3 -m py_compile scripts/bump_version.py scripts/render_release_notes.py
           node --check packages/npm/controlkeel/bin/controlkeel.js
           node --check packages/npm/controlkeel/lib/install.js
+          npm --prefix packages/npm/controlkeel test
       - run: mix deps.get
       - run: mix format --check-formatted
       - run: mix compile --warnings-as-errors

@@ -128,6 +128,15 @@ function sha256File(filePath) {
   });
 }
 
+// Release manifests list assets as "dist/<asset>", so match on the file name,
+// as install.sh and install.ps1 do.
+function expectedChecksum(checksumText, asset) {
+  return checksumText
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .find(([, name]) => name && path.posix.basename(name.replace(/^\*/, "")) === asset)?.[0];
+}
+
 async function verifyChecksum(filePath, asset) {
   const checksumUrl = `${releaseBaseUrl()}/controlkeel-checksums.txt`;
 
@@ -141,10 +150,7 @@ async function verifyChecksum(filePath, asset) {
     );
   }
 
-  const expectedHash = checksumText
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/))
-    .find(([, name]) => name === asset || name === `./${asset}`)?.[0];
+  const expectedHash = expectedChecksum(checksumText, asset);
 
   if (!expectedHash) {
     throw new Error(
@@ -166,24 +172,21 @@ async function verifyChecksum(filePath, asset) {
 
 /**
  * Verify a cosign keyless signature when cosign is available on PATH.
- * Falls back gracefully when cosign is not installed.
+ * Falls back to checksum-only without cosign, unless a signature is required.
  */
 async function verifySignature(filePath, asset, baseUrl) {
   if (process.env.CONTROLKEEL_SKIP_SIGNATURE === "1") return;
 
   const { execFileSync } = require("node:child_process");
-  const lookupCommand = process.platform === "win32" ? "where" : "command";
-  const lookupArgs = process.platform === "win32" ? ["cosign"] : ["-v", "cosign"];
 
-  let cosignPath;
   try {
-    cosignPath = execFileSync(lookupCommand, lookupArgs, { encoding: "utf8", shell: false }).split(/\r?\n/)[0].trim();
+    execFileSync("cosign", ["version"], { stdio: "ignore", timeout: 30000 });
   } catch {
-    // cosign not available — checksum-only mode
+    if (process.env.CONTROLKEEL_REQUIRE_SIGNATURE === "1") {
+      throw new Error("[controlkeel] A signature is required but cosign is not available to verify it");
+    }
     return;
   }
-
-  if (!cosignPath) return;
 
   const repo = REPOSITORY;
   const sigUrl = `${baseUrl}/${asset}.sig`;
@@ -206,7 +209,7 @@ async function verifySignature(filePath, asset, baseUrl) {
   }
 
   try {
-    execFileSync(cosignPath, [
+    execFileSync("cosign", [
       "verify-blob", filePath,
       "--signature", sigFile,
       "--certificate", certFile,
@@ -214,7 +217,8 @@ async function verifySignature(filePath, asset, baseUrl) {
       "--certificate-oidc-issuer", "https://token.actions.githubusercontent.com"
     ], { stdio: "pipe", timeout: 30000 });
 
-    console.log(`[controlkeel] Verified ${asset} signature (cosign keyless)`);
+    // stderr: stdout belongs to the CLI being started (MCP, --json).
+    console.error(`[controlkeel] Verified ${asset} signature (cosign keyless)`);
   } catch (err) {
     throw new Error(`[controlkeel] cosign signature verification failed for ${asset}`);
   } finally {
@@ -263,5 +267,7 @@ async function ensureBinary({ forceDownload = false } = {}) {
 module.exports = {
   assetName,
   binaryPath,
-  ensureBinary
+  ensureBinary,
+  expectedChecksum,
+  verifySignature
 };

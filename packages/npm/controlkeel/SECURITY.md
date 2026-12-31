@@ -26,7 +26,7 @@ The package uses a **lazy download model** - the native binary is downloaded on 
 2. Installer detects platform (OS and architecture) using Node.js built-ins
 3. Downloads appropriate binary from official GitHub Releases
 4. Verifies SHA-256 checksum against the release's `controlkeel-checksums.txt`
-5. Verifies the keyless cosign signature when cosign is available; set `CONTROLKEEL_REQUIRE_SIGNATURE=1` to fail closed when signature material is unavailable
+5. Verifies the keyless cosign signature when cosign is available; set `CONTROLKEEL_REQUIRE_SIGNATURE=1` to fail closed when cosign or the signature material is unavailable
 6. Caches binary locally for subsequent uses
 
 **Supported Platforms**
@@ -117,9 +117,8 @@ security_controls:
     rationale: "Eliminates primary supply chain attack vector"
   
   environment_variables:
-    enabled: false
-    custom_config_allowed: false
-    rationale: "Prevents configuration-based attacks"
+    read: ["CONTROLKEEL_REQUIRE_SIGNATURE", "CONTROLKEEL_SKIP_SIGNATURE"]
+    rationale: "Signature policy only; repository, version and URLs cannot be overridden"
   
   url_handling:
     encoding: "plaintext"
@@ -132,7 +131,7 @@ security_controls:
   
   download_verification:
     method: "SHA-256 (always); cosign keyless signature (when cosign is on PATH)"
-    source: "GitHub Releases SHASUMS256.txt + .sig/.pem"
+    source: "GitHub Releases controlkeel-checksums.txt + .sig/.pem"
     cosign_identity: "release.yml workflow tag builds"
     cosign_required: false
     https_only: true
