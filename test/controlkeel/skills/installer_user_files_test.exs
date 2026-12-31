@@ -48,6 +48,26 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert vscode |> File.read!() =~ "controlkeel"
   end
 
+  test "a skill dropped from a release leaves, unless it was edited", %{root: root} do
+    assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
+    dropped = write!(root, ".cursor-plugin/skills/dropped/SKILL.md", "old\n")
+    edited = write!(root, ".cursor-plugin/skills/edited/SKILL.md", "old\n")
+
+    record = Path.join(root, "controlkeel/installed-files.json")
+    installed = record |> File.read!() |> Jason.decode!()
+    hash = :sha256 |> :crypto.hash("old\n") |> Base.encode16(case: :lower)
+
+    File.write!(
+      record,
+      Jason.encode!(Map.merge(installed, Map.new([dropped, edited], &{Path.expand(&1), hash})))
+    )
+
+    File.write!(edited, "mine\n")
+    assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
+    refute File.exists?(Path.dirname(dropped))
+    assert File.read!(edited) == "mine\n"
+  end
+
   test "an edited plugin file survives once its install is recorded", %{root: root} do
     assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
     hooks = write!(root, ".cursor-plugin/hooks/hooks.json", ~s({"hooks":{}}))

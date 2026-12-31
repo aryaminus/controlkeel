@@ -1336,7 +1336,32 @@ defmodule ControlKeel.Skills.Installer do
   # as `.cursor/rules` or `.github`. Only files ControlKeel wrote are replaced or
   # retired; everything else in the folder stays.
   defp copy_tree_contents(source_root, destination_root) do
-    InstalledFiles.update(source_root, &copy_tree(source_root, destination_root, &1))
+    InstalledFiles.update(source_root, fn installed ->
+      retire_recorded_files(source_root, destination_root, installed)
+      copy_tree(source_root, destination_root, installed)
+    end)
+  end
+
+  # Files an earlier release installed here and this one no longer ships, at any
+  # depth: a removed skill is a whole folder.
+  defp retire_recorded_files(source_root, destination_root, installed) do
+    root = Path.expand(destination_root)
+
+    for path <- Map.keys(installed),
+        String.starts_with?(path, root <> "/"),
+        relative = Path.relative_to(path, root),
+        # Only folders this bundle also uses; others belong to other bundles.
+        source_root |> Path.join(hd(Path.split(relative))) |> File.exists?() or
+          Path.dirname(relative) == ".",
+        not File.exists?(Path.join(source_root, relative)),
+        InstalledFiles.unchanged?(installed, path) do
+      File.rm(path)
+      remove_empty_parents(Path.dirname(path), root)
+    end
+  end
+
+  defp remove_empty_parents(dir, root) do
+    if dir != root and File.rmdir(dir) == :ok, do: remove_empty_parents(Path.dirname(dir), root)
   end
 
   defp copy_generated_file!(source, destination) do
@@ -1346,13 +1371,6 @@ defmodule ControlKeel.Skills.Installer do
   defp copy_tree(source_root, destination_root, installed) do
     File.mkdir_p!(destination_root)
     entries = File.ls!(source_root)
-
-    # Files an earlier release generated here and this one no longer does.
-    for name <- map_dir_listing(destination_root),
-        name not in entries,
-        path = Path.join(destination_root, name),
-        InstalledFiles.unchanged?(installed, path),
-        do: File.rm(path)
 
     Enum.reduce(entries, installed, fn entry, installed ->
       source = Path.join(source_root, entry)
