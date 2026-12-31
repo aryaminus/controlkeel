@@ -133,6 +133,9 @@ defmodule ControlKeel.Scanner.FastPathTest do
             "rm -rf /tmp/../etc",
             ~S(rm -rf /tmp/a/\.\./\.\./etc),
             "rm -rf /tmp/a 2>/dev/null /etc",
+            "rm -rf /tmp/a 2>&1 /etc",
+            "rm -rf /tmp/a &>/dev/null /etc",
+            "rm -rf 2>&1 /etc",
             ~s(rm -rf "/tmp/a /etc),
             "rm -rf /tmp/a /etc",
             "rm -rf /tmp/a; rm -rf /etc"

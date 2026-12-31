@@ -186,6 +186,8 @@ defmodule ControlKeel.Scanner.PatternsTest do
     test "leave ordinary content alone", %{rules: rules} do
       for content <- [
             "SELECT id FROM items WHERE state <> ? AND n < i+1",
+            "~s|SELECT id FROM items WHERE COALESCE(score, 0) <> 1|",
+            "~s(SELECT id FROM items WHERE COALESCE(score, 0) <> 1)",
             "grep -E 'SELECT id FROM \\w+' notes.txt",
             ~s(subprocess.run("git ls-files src", shell=True\)),
             "wrongPassword: 'That password did not open the file.'",
@@ -199,12 +201,15 @@ defmodule ControlKeel.Scanner.PatternsTest do
       for {rule_id, content} <- [
             {"security.sql_injection", ~s("SELECT * FROM users WHERE id=" + id)},
             {"security.sql_injection", ~s("SELECT * FROM " + table)},
+            {"security.sql_injection", "%Q{SELECT * FROM users WHERE id = } + params[:id]"},
             {"security.sql_injection", "~s(SELECT * FROM users WHERE id = ) <> id"},
             {"security.sql_injection", ~s(`SELECT * FROM users WHERE id=${id}`)},
             {"security.code_execution", ~s(subprocess.run(command, shell=True\))},
             {"security.code_execution", ~s(subprocess.run("ls " + path, shell=True\))},
             {"security.code_execution",
              ~S|subprocess.run("printf \", %s\" " + user_input, shell=True)|},
+            {"security.code_execution",
+             ~s|subprocess.run("ls", shell=True, executable=user_input)|},
             {"security.code_execution", ~s(subprocess.run(f"ls {path}", shell=True\))},
             {"secret.hardcoded_credential", "password: 'correct horse battery staple'"},
             {"secret.hardcoded_credential", "password: 'hunter2hunter2.'"}

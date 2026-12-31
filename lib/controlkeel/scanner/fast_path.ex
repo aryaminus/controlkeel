@@ -52,11 +52,12 @@ defmodule ControlKeel.Scanner.FastPath do
       # Recursive and forced, in any spelling (`-rf`, `-fr`, `-r -f`), on `*`,
       # `./x`, `.`, `..`, `.git`, an absolute path or the home directory. A
       # named hidden folder such as `.cache` is a reviewed path like any other.
+      # `2>&1` and `&>` are redirects: the command, and its targets, go on.
       regex:
         Regex.compile!(
-          "\\brm(?=[^\\n;|&]*\\s-\\w*[rR])(?=[^\\n;|&]*\\s-\\w*f)[^\\n;|&]*\\s[\"']?" <>
+          "\\brm(?=(?:[<>]&[\\d-]|&>|[^\\n;|&])*\\s-\\w*[rR])(?=(?:[<>]&[\\d-]|&>|[^\\n;|&])*\\s-\\w*f)(?:[<>]&[\\d-]|&>|[^\\n;|&])*\\s[\"']?" <>
             "(?:\\*|/|\\.{1,2}/|\\.{1,2}(?![\\w.-])|\\.git(?![\\w.-])|" <>
-            "(?:~|\\$HOME|\\$\\{HOME\\})/?(?:\\*|[\"'\\s]|$))[^\\n;|&]*"
+            "(?:~|\\$HOME|\\$\\{HOME\\})/?(?:\\*|[\"'\\s]|$))(?:[<>]&[\\d-]|&>|[^\\n;|&])*"
         ),
       message:
         "Broad `rm -rf` scope can remove large parts of the repo or filesystem in a single step.",
@@ -407,7 +408,7 @@ defmodule ControlKeel.Scanner.FastPath do
     targets =
       match
       |> String.replace(~r/\s#.*$/, "")
-      |> String.replace(~r/\s\d*>>?\s*(?:\/dev\/null)?(?=\s|$)/, " ")
+      |> String.replace(~r/\s(?:\d*|&)>>?\s*(?:&\d|\/dev\/null)(?=\s|$)/, " ")
       |> shell_words()
       |> Enum.drop(1)
       |> Enum.reject(&String.starts_with?(&1, "-"))
