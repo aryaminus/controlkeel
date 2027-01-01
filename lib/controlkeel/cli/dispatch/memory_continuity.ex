@@ -50,7 +50,7 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
     run_command(Map.put(parsed, :options, []), root)
   end
 
-  def run_command(%{command: :session_switch, args: [session_id]}, project_root) do
+  def run_command(%{command: :session_switch, args: [session_id], options: options}, project_root) do
     with {:ok, parsed_id} <- parse_id(session_id),
          %{} = target <- Mission.get_session(parsed_id),
          {:ok, binding, _current_session, _mode} <- ensure_local_project(project_root),
@@ -64,11 +64,16 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
            Mission.attach_session_runtime_context(target.id, %{
              "project_root" => Root.resolve(project_root)
            }) do
-      {:ok,
-       [
-         "Switched ControlKeel project binding to mission ##{target.id}: #{target.title}.",
-         "Project root: #{written["project_root"]}."
-       ]}
+      payload = %{
+        "session_id" => target.id,
+        "title" => target.title,
+        "project_root" => written["project_root"]
+      }
+
+      reply(options, payload, [
+        "Switched ControlKeel project binding to mission ##{target.id}: #{target.title}.",
+        "Project root: #{written["project_root"]}."
+      ])
     else
       {:error, :invalid_id} -> {:error, "Invalid mission id: #{session_id}"}
       nil -> {:error, "Mission not found: #{session_id}"}
@@ -86,14 +91,21 @@ defmodule ControlKeel.CLI.Dispatch.MemoryContinuity do
             record_type: options[:type]
           })
 
-        if result.entries == [] do
-          {:ok, ["No memory records matched the search query."]}
-        else
-          {:ok,
-           Enum.map(result.entries, fn record ->
-             "[#{record.record_type}] #{record.title} (score #{Float.round(record.score, 2)})"
-           end)}
-        end
+        payload = %{
+          "entries" =>
+            Enum.map(result.entries, &Map.take(&1, [:id, :record_type, :title, :summary, :score]))
+        }
+
+        lines =
+          if result.entries == [] do
+            ["No memory records matched the search query."]
+          else
+            Enum.map(result.entries, fn record ->
+              "[#{record.record_type}] #{record.title} (score #{Float.round(record.score, 2)})"
+            end)
+          end
+
+        reply(options, payload, lines)
 
       {:error, reason} ->
         {:error, "Failed to load local project: #{inspect(reason)}"}

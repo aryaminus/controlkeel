@@ -21,7 +21,7 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
              release_ready_opts(options, root)
              |> Map.put(:session_id, session_id)
            ) do
-      {:ok, release_ready_lines(readiness)}
+      reply(options, readiness, release_ready_lines(readiness))
     end
   end
 
@@ -162,13 +162,15 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     end
   end
 
-  def run_command(%{command: :approve, args: [finding_id]}, project_root) do
+  def run_command(%{command: :approve, args: [finding_id], options: options}, project_root) do
     with {:ok, _binding, session, _mode} <- ensure_local_project(project_root),
          {:ok, parsed_id} <- parse_id(finding_id),
          finding when not is_nil(finding) <- Mission.get_finding(parsed_id),
          true <- finding.session_id == session.id || {:error, :wrong_session},
          {:ok, updated} <- Mission.approve_finding(finding) do
-      {:ok, ["Approved finding ##{updated.id}: #{updated.title}"]}
+      reply(options, Map.take(updated, [:id, :title, :status]), [
+        "Approved finding ##{updated.id}: #{updated.title}"
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That finding does not belong to the current governed session."}
@@ -293,6 +295,43 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     end
   end
 
+  def run_command(%{command: :proof_verify, args: [target], options: options}, _project_root) do
+    result =
+      case Integer.parse(target) do
+        {id, ""} ->
+          case Mission.get_proof_bundle(id) do
+            nil ->
+              case Mission.latest_proof_bundle_for_task(id) do
+                nil -> {:error, :not_found}
+                proof -> Mission.verify_proof_bundle(proof)
+              end
+
+            proof ->
+              Mission.verify_proof_bundle(proof)
+          end
+
+        _ ->
+          {:error, :invalid_id}
+      end
+
+    case result do
+      {:ok, :verified, meta} ->
+        reply(options, Map.put(meta, "verified", true), ["Proof verified: #{inspect(meta)}"])
+
+      {:error, :bundle_hash_mismatch} ->
+        {:error, "Proof bundle hash mismatch (detached bundle_sha256 does not match computed)."}
+
+      {:error, :artifact_hash_mismatch} ->
+        {:error, "Proof artifact hash mismatch."}
+
+      {:error, :not_found} ->
+        {:error, "Proof not found for #{target}."}
+
+      {:error, reason} ->
+        {:error, "Proof verify failed: #{inspect(reason)}"}
+    end
+  end
+
   def run_command(%{command: :audit_log, args: [session_id], options: options}, _project_root) do
     with {:ok, parsed_id} <- parse_id(session_id),
          format <- options[:format] || "json",
@@ -316,17 +355,16 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     end
   end
 
-  def run_command(%{command: :pause, args: [task_id]}, project_root) do
+  def run_command(%{command: :pause, args: [task_id], options: options}, project_root) do
     with {:ok, _binding, session, _mode} <- ensure_local_project(project_root),
          {:ok, parsed_id} <- parse_id(task_id),
          task when not is_nil(task) <- Mission.get_task(parsed_id),
          true <- task.session_id == session.id || {:error, :wrong_session},
          {:ok, %{task: updated, resume_packet: packet}} <- Mission.pause_task(task, "cli") do
-      {:ok,
-       [
-         "Paused task ##{updated.id}: #{updated.title}",
-         Jason.encode!(packet, pretty: true)
-       ]}
+      reply(options, task_state_payload(updated, packet), [
+        "Paused task ##{updated.id}: #{updated.title}",
+        Jason.encode!(packet, pretty: true)
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -345,17 +383,16 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     end
   end
 
-  def run_command(%{command: :resume, args: [task_id]}, project_root) do
+  def run_command(%{command: :resume, args: [task_id], options: options}, project_root) do
     with {:ok, _binding, session, _mode} <- ensure_local_project(project_root),
          {:ok, parsed_id} <- parse_id(task_id),
          task when not is_nil(task) <- Mission.get_task(parsed_id),
          true <- task.session_id == session.id || {:error, :wrong_session},
          {:ok, %{task: updated, resume_packet: packet}} <- Mission.resume_task(task, "cli") do
-      {:ok,
-       [
-         "Resumed task ##{updated.id}: #{updated.title}",
-         Jason.encode!(packet, pretty: true)
-       ]}
+      reply(options, task_state_payload(updated, packet), [
+        "Resumed task ##{updated.id}: #{updated.title}",
+        Jason.encode!(packet, pretty: true)
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -473,7 +510,7 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
       end
 
     if findings == [] do
-      {:ok, ["No findings to translate."]}
+      reply(options, %{"findings" => []}, ["No findings to translate."])
     else
       translated = PlainEnglish.translate_list(findings)
 
@@ -486,8 +523,15 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
             if(t.risk_if_ignored, do: ["  Risk: #{t.risk_if_ignored}"], else: [])
         end)
 
-      {:ok, ["Findings in plain English:", "" | tl(lines)]}
+      reply(options, %{"findings" => translated}, [
+        "Findings in plain English:",
+        "" | tl(lines)
+      ])
     end
+  end
+
+  defp task_state_payload(task, packet) do
+    %{"id" => task.id, "title" => task.title, "status" => task.status, "resume_packet" => packet}
   end
 
   # Agents run commands without a terminal, and most set one of these variables.

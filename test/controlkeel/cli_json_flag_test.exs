@@ -50,10 +50,6 @@ defmodule ControlKeel.CLI.JsonFlagTest do
       assert_json_parsed!(["proofs", "--json"], :proofs)
     end
 
-    test "mcp --json" do
-      assert_json_parsed!(["mcp", "--json"], :mcp)
-    end
-
     test "memory search --json" do
       assert_json_parsed!(["memory", "search", "test", "--json"], :memory_search)
     end
@@ -204,10 +200,6 @@ defmodule ControlKeel.CLI.JsonFlagTest do
 
     test "setup --json" do
       assert_json_parsed!(["setup", "--json"], :setup)
-    end
-
-    test "watch --json" do
-      assert_json_parsed!(["watch", "--json"], :watch)
     end
 
     test "audit-log --json" do
@@ -388,6 +380,15 @@ defmodule ControlKeel.CLI.JsonFlagTest do
     test "outcome leaderboard without --json still works" do
       {:ok, parsed} = CLI.parse(["outcome", "leaderboard"])
       assert parsed.command == :outcome_leaderboard
+    end
+  end
+
+  describe "long-running and interactive commands" do
+    test "reject --json" do
+      for argv <- [["mcp"], ["watch"], ["worker", "start"], ["login"]] do
+        assert {:error, message} = CLI.parse(argv ++ ["--json"])
+        assert message =~ "Unknown option(s): --json"
+      end
     end
   end
 

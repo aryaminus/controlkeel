@@ -11,15 +11,21 @@ defmodule ControlKeel.CLI.Dispatch.Observability do
     with {:ok, raw_level} <- require_string_option(options[:level], "level"),
          {:ok, level} <- parse_telemetry_level(raw_level),
          {:ok, state} <- Config.enable(level) do
-      {:ok,
-       [
-         "Cloud telemetry enabled",
-         "Level: #{state.level}",
-         "Workspace: #{state.workspace_id}",
-         "Redaction policy version: #{state.redaction_policy_version}",
-         "Config path: #{state.path}",
-         "Note: events sync only when a telemetry endpoint is configured; otherwise they remain queued locally."
-       ]}
+      payload = %{
+        "level" => state.level,
+        "workspace_id" => state.workspace_id,
+        "redaction_policy_version" => state.redaction_policy_version,
+        "config_path" => state.path
+      }
+
+      reply(options, payload, [
+        "Cloud telemetry enabled",
+        "Level: #{state.level}",
+        "Workspace: #{state.workspace_id}",
+        "Redaction policy version: #{state.redaction_policy_version}",
+        "Config path: #{state.path}",
+        "Note: events sync only when a telemetry endpoint is configured; otherwise they remain queued locally."
+      ])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}. Levels: #{telemetry_level_list_text()}"}
@@ -36,15 +42,14 @@ defmodule ControlKeel.CLI.Dispatch.Observability do
     end
   end
 
-  def run_command(%{command: :telemetry_disable, options: _options}, _project_root) do
+  def run_command(%{command: :telemetry_disable, options: options}, _project_root) do
     case ControlKeel.Cloud.Telemetry.Config.disable() do
       {:ok, state} ->
-        {:ok,
-         [
-           "Cloud telemetry disabled",
-           "Level: #{state.level}",
-           "Config path: #{state.path}"
-         ]}
+        reply(options, %{"level" => state.level, "config_path" => state.path}, [
+          "Cloud telemetry disabled",
+          "Level: #{state.level}",
+          "Config path: #{state.path}"
+        ])
 
       {:error, {:write_failed, reason}} ->
         {:error, "Failed to persist telemetry config: #{inspect(reason)}"}
@@ -64,7 +69,7 @@ defmodule ControlKeel.CLI.Dispatch.Observability do
       end
 
     if workspace_ids == [] do
-      {:ok, ["No workspaces found."]}
+      reply(options, %{"baselines" => []}, ["No workspaces found."])
     else
       results =
         Enum.map(workspace_ids, fn ws_id ->
@@ -72,14 +77,22 @@ defmodule ControlKeel.CLI.Dispatch.Observability do
                  window_days: window_days
                ) do
             {:ok, baseline} ->
-              "workspace #{ws_id}: #{baseline.sample_sessions} sample sessions, #{baseline_tool_count(baseline)} tools, window #{window_days}d"
+              {%{
+                 "workspace_id" => ws_id,
+                 "sample_sessions" => baseline.sample_sessions,
+                 "tool_count" => baseline_tool_count(baseline),
+                 "window_days" => window_days
+               },
+               "workspace #{ws_id}: #{baseline.sample_sessions} sample sessions, #{baseline_tool_count(baseline)} tools, window #{window_days}d"}
 
             {:error, reason} ->
-              "workspace #{ws_id}: error — #{inspect(reason)}"
+              {%{"workspace_id" => ws_id, "error" => inspect(reason)},
+               "workspace #{ws_id}: error — #{inspect(reason)}"}
           end
         end)
 
-      {:ok, ["Behavioral baselines computed:"] ++ results}
+      {baselines, lines} = Enum.unzip(results)
+      reply(options, %{"baselines" => baselines}, ["Behavioral baselines computed:" | lines])
     end
   end
 

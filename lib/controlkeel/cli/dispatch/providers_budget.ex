@@ -27,7 +27,7 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
           lines ++ ["  Tools: #{Enum.join(tools, ", ")}"]
         end
 
-      {:ok, lines}
+      reply(options, %{"workspace_id" => workspace_id, "mode" => mode, "tools" => tools}, lines)
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
@@ -47,12 +47,13 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
         {:ok, policy} ->
           decoded = WorkspaceToolPolicy.decode_tools(policy)
 
-          {:ok,
-           [
-             "Tool policy updated for workspace ##{workspace_id}.",
-             "  Mode: #{policy.mode}",
-             "  Tools: #{if decoded == [], do: "(none)", else: Enum.join(decoded, ", ")}"
-           ]}
+          payload = %{"workspace_id" => workspace_id, "mode" => policy.mode, "tools" => decoded}
+
+          reply(options, payload, [
+            "Tool policy updated for workspace ##{workspace_id}.",
+            "  Mode: #{policy.mode}",
+            "  Tools: #{if decoded == [], do: "(none)", else: Enum.join(decoded, ", ")}"
+          ])
 
         {:error, changeset} ->
           {:error, "Failed to set tool policy: #{inspect(changeset)}"}
@@ -67,45 +68,51 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
     root = options[:project_root] || project_root
     status = ProviderBroker.status(root)
 
-    {:ok,
-     [
-       "Project root: #{status["project_root"]}",
-       "Selected source: #{status["selected_source"]}",
-       "Selected provider: #{status["selected_provider"]}",
-       "Trust boundary: #{get_in(status, ["selected_trust_profile", "trust_boundary"]) || "unknown"}",
-       "Intermediary risk: #{get_in(status, ["selected_trust_profile", "intermediary_risk"]) || "unknown"}",
-       "Auth mode: #{status["selected_auth_mode"]}",
-       "Auth owner: #{status["selected_auth_owner"]}",
-       "Bootstrap mode: #{status["bootstrap"]["mode"]}",
-       "Profiles:"
-     ] ++
-       Enum.map(status["profiles"], fn profile ->
-         "  #{profile["provider"]}: configured=#{if(profile["configured"], do: "yes", else: "no")} env=#{if(profile["env_override"], do: "yes", else: "no")} default=#{if(profile["default"], do: "yes", else: "no")} model=#{profile["model"] || "n/a"} base_url=#{profile["base_url"] || "default"}"
-       end)}
+    reply(
+      options,
+      status,
+      [
+        "Project root: #{status["project_root"]}",
+        "Selected source: #{status["selected_source"]}",
+        "Selected provider: #{status["selected_provider"]}",
+        "Trust boundary: #{get_in(status, ["selected_trust_profile", "trust_boundary"]) || "unknown"}",
+        "Intermediary risk: #{get_in(status, ["selected_trust_profile", "intermediary_risk"]) || "unknown"}",
+        "Auth mode: #{status["selected_auth_mode"]}",
+        "Auth owner: #{status["selected_auth_owner"]}",
+        "Bootstrap mode: #{status["bootstrap"]["mode"]}",
+        "Profiles:"
+      ] ++
+        Enum.map(status["profiles"], fn profile ->
+          "  #{profile["provider"]}: configured=#{if(profile["configured"], do: "yes", else: "no")} env=#{if(profile["env_override"], do: "yes", else: "no")} default=#{if(profile["default"], do: "yes", else: "no")} model=#{profile["model"] || "n/a"} base_url=#{profile["base_url"] || "default"}"
+        end)
+    )
   end
 
   def run_command(%{command: :provider_show, options: options}, project_root) do
     root = options[:project_root] || project_root
     status = ProviderBroker.status(root)
 
-    {:ok,
-     [
-       "Provider status for #{status["project_root"]}",
-       "Selected source: #{status["selected_source"]}",
-       "Selected provider: #{status["selected_provider"]}",
-       "Selected model: #{status["selected_model"] || "n/a"}",
-       "Selected base URL: #{selected_base_url(status)}",
-       "Trust boundary: #{get_in(status, ["selected_trust_profile", "trust_boundary"]) || "unknown"}",
-       "Intermediary risk: #{get_in(status, ["selected_trust_profile", "intermediary_risk"]) || "unknown"}",
-       "Integrity posture: #{get_in(status, ["selected_trust_profile", "integrity_posture"]) || "unknown"}",
-       "Auth mode: #{status["selected_auth_mode"]}",
-       "Auth owner: #{status["selected_auth_owner"]}",
-       "Reason: #{status["reason"]}",
-       "Fallback chain: #{Enum.join(status["fallback_chain"], " -> ")}"
-     ] ++
-       Enum.map(status["provider_chain"], fn resolution ->
-         "  #{resolution["source"]}: #{resolution["provider"]} (#{resolution["model"] || "default"}) base_url=#{resolution["base_url"] || "default"} [#{resolution["auth_mode"]}/#{resolution["auth_owner"]}] trust=#{get_in(resolution, ["trust_profile", "trust_boundary"]) || "unknown"} risk=#{get_in(resolution, ["trust_profile", "intermediary_risk"]) || "unknown"}"
-       end)}
+    reply(
+      options,
+      status,
+      [
+        "Provider status for #{status["project_root"]}",
+        "Selected source: #{status["selected_source"]}",
+        "Selected provider: #{status["selected_provider"]}",
+        "Selected model: #{status["selected_model"] || "n/a"}",
+        "Selected base URL: #{selected_base_url(status)}",
+        "Trust boundary: #{get_in(status, ["selected_trust_profile", "trust_boundary"]) || "unknown"}",
+        "Intermediary risk: #{get_in(status, ["selected_trust_profile", "intermediary_risk"]) || "unknown"}",
+        "Integrity posture: #{get_in(status, ["selected_trust_profile", "integrity_posture"]) || "unknown"}",
+        "Auth mode: #{status["selected_auth_mode"]}",
+        "Auth owner: #{status["selected_auth_owner"]}",
+        "Reason: #{status["reason"]}",
+        "Fallback chain: #{Enum.join(status["fallback_chain"], " -> ")}"
+      ] ++
+        Enum.map(status["provider_chain"], fn resolution ->
+          "  #{resolution["source"]}: #{resolution["provider"]} (#{resolution["model"] || "default"}) base_url=#{resolution["base_url"] || "default"} [#{resolution["auth_mode"]}/#{resolution["auth_owner"]}] trust=#{get_in(resolution, ["trust_profile", "trust_boundary"]) || "unknown"} risk=#{get_in(resolution, ["trust_profile", "intermediary_risk"]) || "unknown"}"
+        end)
+    )
   end
 
   def run_command(%{command: :provider_doctor, options: options}, project_root) do
@@ -140,7 +147,9 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
 
     case ProviderBroker.set_default_source(source, scope: scope, project_root: root) do
       {:ok, _config} ->
-        {:ok, ["Set default provider source to #{source} for #{scope} scope."]}
+        reply(options, %{"source" => source, "scope" => scope}, [
+          "Set default provider source to #{source} for #{scope} scope."
+        ])
 
       {:error, reason} ->
         {:error, "Failed to set default provider source: #{inspect(reason)}"}
@@ -155,7 +164,7 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
 
     with {:ok, base_url} <- require_string_option(value, "value"),
          {:ok, _config} <- ProviderBroker.set_base_url(provider, base_url) do
-      {:ok, ["Stored base URL for #{provider}."]}
+      reply(options, %{"provider" => provider}, ["Stored base URL for #{provider}."])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option} or CONTROLKEEL_PROVIDER_BASE_URL"}
@@ -173,7 +182,9 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
 
     with {:ok, model} <- require_string_option(value, "value"),
          {:ok, _config} <- ProviderBroker.set_model(provider, model) do
-      {:ok, ["Stored model for #{provider}."]}
+      reply(options, %{"provider" => provider, "model" => model}, [
+        "Stored model for #{provider}."
+      ])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option} or CONTROLKEEL_PROVIDER_MODEL"}
@@ -191,7 +202,7 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
 
     with {:ok, key} <- require_string_option(value, "value"),
          {:ok, _config} <- ProviderBroker.set_key(provider, key) do
-      {:ok, ["Stored provider key for #{provider}."]}
+      reply(options, %{"provider" => provider}, ["Stored provider key for #{provider}."])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option} or CONTROLKEEL_PROVIDER_KEY"}
@@ -297,7 +308,11 @@ defmodule ControlKeel.CLI.Dispatch.ProvidersBudget do
             []
           end
 
-        {:ok, ["Agent cost comparison (#{tokens} tokens):", "" | lines] ++ savings}
+        reply(
+          options,
+          result,
+          ["Agent cost comparison (#{tokens} tokens):", "" | lines] ++ savings
+        )
     end
   end
 end

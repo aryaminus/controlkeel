@@ -3,27 +3,28 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
   alias ControlKeel.Mission
   alias ControlKeel.Accounts
+  alias ControlKeel.CLI.Output
   alias ControlKeel.Platform
   alias ControlKeel.Repo
   alias ControlKeel.Mcp.ProtocolAccess
   import ControlKeel.CLI, except: [run_command: 2]
 
-  def run_command(%{command: :cloud_doctor, options: _options}, _project_root) do
+  def run_command(%{command: :cloud_doctor, options: options}, _project_root) do
     report = ControlKeel.Cloud.Doctor.report()
     lines = ControlKeel.Cloud.Doctor.format(report)
 
     if report.ok do
-      {:ok, lines}
+      reply(options, report, lines)
     else
-      {:error, Enum.join(lines, "\n")}
+      reply_error(options, Enum.join(lines, "\n"), report)
     end
   end
 
   def run_command(%{command: :cloud_connect, options: options}, _project_root) do
-    force? = Map.get(options, :rotate, false)
-    enroll_url = Map.get(options, :enroll)
-    name = Map.get(options, :name)
-    invite = Map.get(options, :invite)
+    force? = options[:rotate] || false
+    enroll_url = options[:enroll]
+    name = options[:name]
+    invite = options[:invite]
 
     case ControlKeel.Cloud.Workspace.Identity.ensure(force: force?) do
       {:ok, identity, outcome} ->
@@ -43,17 +44,30 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
           "Identity path: #{identity.path}"
         ]
 
+        payload = %{
+          "outcome" => outcome,
+          "workspace_id" => identity.workspace_id,
+          "algorithm" => identity.algorithm,
+          "fingerprint" => ControlKeel.Cloud.Workspace.Identity.short_fingerprint(identity),
+          "created_at" => identity.created_at,
+          "path" => identity.path,
+          "enrolled_with" => enroll_url
+        }
+
         case enroll_url do
           nil ->
-            {:ok,
-             base ++
-               [
-                 "Note: this is a local identity primitive. Pass --enroll <url> to register with a control plane."
-               ]}
+            reply(
+              options,
+              payload,
+              base ++
+                [
+                  "Note: this is a local identity primitive. Pass --enroll <url> to register with a control plane."
+                ]
+            )
 
           url when is_binary(url) and url != "" ->
             case enroll_remote(identity, url, name: name, invite_token: invite) do
-              {:ok, summary_lines} -> {:ok, base ++ summary_lines}
+              {:ok, summary_lines} -> reply(options, payload, base ++ summary_lines)
               {:error, reason} -> {:error, "Enrolment failed: #{reason}"}
             end
         end
@@ -66,6 +80,8 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
   def run_command(%{command: :audit_export, options: options}, _project_root) do
     alias ControlKeel.Cloud.Audit.Export
     alias ControlKeel.Cloud.ComplianceTemplate
+
+    json? = Output.json_option?(options)
 
     with {:ok, scope_opts} <- resolve_audit_scope(options),
          {:ok, since_opt} <- parse_optional_datetime(options[:since], "since"),
@@ -85,6 +101,19 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
         path ->
           case File.write(path, json) do
+            :ok when json? ->
+              # The export itself is printed bare, so this command adds its own envelope.
+              payload = %{
+                "path" => path,
+                "scope" => bundle["scope"],
+                "template" => options[:template] || "raw",
+                "findings" => length(bundle["findings"]),
+                "reviews" => length(bundle["reviews"]),
+                "mcp_calls" => length(bundle["mcp_tool_calls"])
+              }
+
+              {:ok, [Output.success_json("audit export", payload, version: version())]}
+
             :ok ->
               {:ok,
                [
@@ -141,13 +170,12 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
       case Accounts.create_user(attrs) do
         {:ok, user} ->
-          {:ok,
-           [
-             "User created",
-             "ID: #{user.id}",
-             "Email: #{user.email}",
-             "Name: #{user.name || "(none)"}"
-           ]}
+          reply(options, %{"id" => user.id, "email" => user.email, "name" => user.name}, [
+            "User created",
+            "ID: #{user.id}",
+            "Email: #{user.email}",
+            "Name: #{user.name || "(none)"}"
+          ])
 
         {:error, changeset} ->
           {:error, "Failed to create user: #{format_changeset_errors(changeset)}"}
@@ -187,23 +215,32 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
             "Status: #{org.status}"
           ]
 
+          payload = Map.take(org, [:id, :name, :slug, :status])
+
           case maybe_create_default_workspace(org, options) do
             {:ok, workspace} ->
-              {:ok,
-               base_lines ++
-                 [
-                   "Default workspace: #{workspace.name} (#{workspace.slug})"
-                 ]}
+              reply(
+                options,
+                Map.put(
+                  payload,
+                  :default_workspace,
+                  Map.take(workspace, [:id, :name, :slug, :status])
+                ),
+                base_lines ++ ["Default workspace: #{workspace.name} (#{workspace.slug})"]
+              )
 
             {:error, changeset} ->
-              {:ok,
-               base_lines ++
-                 [
-                   "Warning: failed to create default workspace: #{format_changeset_errors(changeset)}"
-                 ]}
+              warning =
+                "failed to create default workspace: #{format_changeset_errors(changeset)}"
+
+              reply(
+                options,
+                Map.put(payload, :warning, warning),
+                base_lines ++ ["Warning: #{warning}"]
+              )
 
             :skip ->
-              {:ok, base_lines}
+              reply(options, payload, base_lines)
           end
 
         {:error, changeset} ->
@@ -235,15 +272,17 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
              org_id: org.id
            }) do
         {:ok, workspace} ->
-          {:ok,
-           [
-             "Workspace created",
-             "ID: #{workspace.id}",
-             "Org: #{org.slug}",
-             "Name: #{workspace.name}",
-             "Slug: #{workspace.slug}",
-             "Status: #{workspace.status}"
-           ]}
+          payload =
+            workspace |> Map.take([:id, :name, :slug, :status]) |> Map.put(:org, org.slug)
+
+          reply(options, payload, [
+            "Workspace created",
+            "ID: #{workspace.id}",
+            "Org: #{org.slug}",
+            "Name: #{workspace.name}",
+            "Slug: #{workspace.slug}",
+            "Status: #{workspace.status}"
+          ])
 
         {:error, changeset} ->
           {:error, "Failed to create workspace: #{format_changeset_errors(changeset)}"}
@@ -257,24 +296,33 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     end
   end
 
-  def run_command(%{command: :org_list, options: _options}, _project_root) do
+  def run_command(%{command: :org_list, options: options}, _project_root) do
     alias ControlKeel.Accounts
 
     orgs = Accounts.list_orgs()
 
-    if orgs == [] do
-      {:ok, ["No orgs configured."]}
-    else
-      header = ["Orgs:"]
-
-      rows =
+    payload = %{
+      "orgs" =>
         Enum.map(orgs, fn o ->
-          budget = Accounts.org_budget_cents(o) || "uncapped"
-          "  #{o.slug}\t#{o.name}\tbudget=#{budget}\tstatus=#{o.status}"
+          o
+          |> Map.take([:id, :name, :slug, :status])
+          |> Map.put(:budget_cents, Accounts.org_budget_cents(o))
         end)
+    }
 
-      {:ok, header ++ rows}
-    end
+    lines =
+      if orgs == [] do
+        ["No orgs configured."]
+      else
+        rows =
+          Enum.map(payload["orgs"], fn o ->
+            "  #{o.slug}\t#{o.name}\tbudget=#{o.budget_cents || "uncapped"}\tstatus=#{o.status}"
+          end)
+
+        ["Orgs:" | rows]
+      end
+
+    reply(options, payload, lines)
   end
 
   def run_command(%{command: :org_budget_set, options: options, args: [slug]}, _project_root) do
@@ -287,7 +335,7 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
       org ->
         cents =
           cond do
-            Map.get(options, :clear, false) -> nil
+            options[:clear] -> nil
             is_integer(options[:cents]) -> options[:cents]
             true -> :unset
           end
@@ -299,12 +347,11 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
           value ->
             case Accounts.set_org_budget_cents(org.id, value) do
               {:ok, _} ->
-                {:ok,
-                 [
-                   "Org budget updated",
-                   "Org: #{org.slug}",
-                   "Budget: #{value || "uncapped"}"
-                 ]}
+                reply(options, %{"org" => org.slug, "budget_cents" => value}, [
+                  "Org budget updated",
+                  "Org: #{org.slug}",
+                  "Budget: #{value || "uncapped"}"
+                ])
 
               {:error, reason} ->
                 {:error, "Failed: #{inspect(reason)}"}
@@ -313,7 +360,7 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     end
   end
 
-  def run_command(%{command: :org_budget_show, options: _options, args: [slug]}, _project_root) do
+  def run_command(%{command: :org_budget_show, options: options, args: [slug]}, _project_root) do
     alias ControlKeel.Accounts
 
     case Accounts.get_org_by_slug(slug) do
@@ -343,7 +390,17 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
                 Enum.map(ws, &"  #{&1.workspace_slug}\t#{&1.spent_cents}")
           end
 
-        {:ok, header ++ rows}
+        payload = %{
+          "org" => org.slug,
+          "budget_cents" => status.budget_cents,
+          "spent_cents" => status.spent_cents,
+          "remaining_cents" => status.remaining_cents,
+          "workspace_count" => status.workspace_count,
+          "over_cap" => status.over_cap?,
+          "workspaces" => breakdown
+        }
+
+        reply(options, payload, header ++ rows)
     end
   end
 
@@ -368,14 +425,20 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
           case Accounts.invite_member(user.id, org.id, role: role) do
             {:ok, membership, raw_token} ->
-              {:ok,
-               [
-                 "Invitation created",
-                 "Org: #{org.slug}",
-                 "User: #{user.email}",
-                 "Role: #{membership.role}",
-                 "Invitation token (deliver out of band): #{raw_token}"
-               ]}
+              payload = %{
+                "org" => org.slug,
+                "email" => user.email,
+                "role" => membership.role,
+                "invitation_token" => raw_token
+              }
+
+              reply(options, payload, [
+                "Invitation created",
+                "Org: #{org.slug}",
+                "User: #{user.email}",
+                "Role: #{membership.role}",
+                "Invitation token (deliver out of band): #{raw_token}"
+              ])
 
             {:error, changeset} ->
               {:error, "Failed to invite: #{format_changeset_errors(changeset)}"}
@@ -387,7 +450,7 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     end
   end
 
-  def run_command(%{command: :org_members, options: _options, args: [slug]}, _project_root) do
+  def run_command(%{command: :org_members, options: options, args: [slug]}, _project_root) do
     alias ControlKeel.Accounts
 
     case Accounts.get_org_by_slug(slug) do
@@ -395,20 +458,30 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
         {:error, "Org not found: #{slug}"}
 
       org ->
-        memberships = Accounts.list_memberships_for_org(org.id)
+        members =
+          Enum.map(Accounts.list_memberships_for_org(org.id), fn m ->
+            user = Accounts.get_user(m.user_id)
+
+            %{
+              "user_id" => m.user_id,
+              "email" => user && user.email,
+              "role" => m.role,
+              "status" => m.status
+            }
+          end)
 
         rows =
-          if memberships == [] do
+          if members == [] do
             ["No members."]
           else
-            Enum.map(memberships, fn m ->
-              user = Accounts.get_user(m.user_id)
-              email = if(user, do: user.email, else: "(deleted)")
-              "  #{email}\trole=#{m.role}\tstatus=#{m.status}"
+            Enum.map(members, fn m ->
+              "  #{m["email"] || "(deleted)"}\trole=#{m["role"]}\tstatus=#{m["status"]}"
             end)
           end
 
-        {:ok, ["Members of #{org.slug}:" | rows]}
+        reply(options, %{"org" => org.slug, "members" => members}, [
+          "Members of #{org.slug}:" | rows
+        ])
     end
   end
 
@@ -421,14 +494,13 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
              "name" => name,
              "scopes" => scopes
            }) do
-      {:ok,
-       [
-         "Created service account ##{account.id} for workspace ##{workspace_id}.",
-         "Name: #{account.name}",
-         "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
-         "Scopes: #{Enum.join(ControlKeel.Platform.ServiceAccount.scope_list(account), ", ")}",
-         "Token: #{token}"
-       ]}
+      reply(options, Map.put(service_account_payload(account), "token", token), [
+        "Created service account ##{account.id} for workspace ##{workspace_id}.",
+        "Name: #{account.name}",
+        "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
+        "Scopes: #{Enum.join(ControlKeel.Platform.ServiceAccount.scope_list(account), ", ")}",
+        "Token: #{token}"
+      ])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
@@ -454,17 +526,26 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
           ]
         end
 
-      {:ok, lines}
+      reply(
+        options,
+        %{"service_accounts" => Enum.map(accounts, &service_account_payload/1)},
+        lines
+      )
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
     end
   end
 
-  def run_command(%{command: :service_account_revoke, args: [id]}, _project_root) do
+  def run_command(
+        %{command: :service_account_revoke, args: [id], options: options},
+        _project_root
+      ) do
     with {:ok, parsed_id} <- parse_id(id),
          {:ok, account} <- Platform.revoke_agent_identity(parsed_id) do
-      {:ok, ["Revoked service account ##{account.id}. Audit event recorded."]}
+      reply(options, service_account_payload(account), [
+        "Revoked service account ##{account.id}. Audit event recorded."
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Service account id must be an integer."}
@@ -477,16 +558,18 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     end
   end
 
-  def run_command(%{command: :service_account_rotate, args: [id]}, _project_root) do
+  def run_command(
+        %{command: :service_account_rotate, args: [id], options: options},
+        _project_root
+      ) do
     with {:ok, parsed_id} <- parse_id(id),
          {:ok, %{service_account: account, token: token}} <-
            Platform.rotate_agent_identity_token(parsed_id) do
-      {:ok,
-       [
-         "Rotated service account ##{account.id}. Audit event recorded.",
-         "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
-         "Token: #{token}"
-       ]}
+      reply(options, Map.put(service_account_payload(account), "token", token), [
+        "Rotated service account ##{account.id}. Audit event recorded.",
+        "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
+        "Token: #{token}"
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Service account id must be an integer."}
@@ -510,12 +593,11 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
              "description" => options[:description],
              "rules" => rules
            }) do
-      {:ok,
-       [
-         "Created policy set ##{policy_set.id}.",
-         "Name: #{policy_set.name}",
-         "Rules: #{length(ControlKeel.Platform.PolicySet.rule_entries(policy_set))}"
-       ]}
+      reply(options, policy_set_payload(policy_set), [
+        "Created policy set ##{policy_set.id}.",
+        "Name: #{policy_set.name}",
+        "Rules: #{length(ControlKeel.Platform.PolicySet.rule_entries(policy_set))}"
+      ])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
@@ -533,23 +615,35 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
         workspace_id = options[:workspace_id]
         policy_sets = Platform.list_policy_sets(org_id)
 
+        assignments =
+          if workspace_id, do: Platform.list_workspace_policy_sets(workspace_id), else: []
+
         assignment_lines =
           if workspace_id do
             ["", "Assignments:"] ++
-              Enum.map(Platform.list_workspace_policy_sets(workspace_id), fn assignment ->
+              Enum.map(assignments, fn assignment ->
                 "  workspace ##{workspace_id} -> ##{assignment.policy_set_id} #{assignment.policy_set.name} precedence #{assignment.precedence}"
               end)
           else
             []
           end
 
-        {:ok,
-         [
-           "Policy sets:"
-           | Enum.map(policy_sets, fn policy_set ->
-               "  ##{policy_set.id} #{policy_set.name} [#{policy_set.status}] #{length(ControlKeel.Platform.PolicySet.rule_entries(policy_set))} rules"
-             end)
-         ] ++ assignment_lines}
+        payload = %{
+          "policy_sets" => Enum.map(policy_sets, &policy_set_payload/1),
+          "assignments" =>
+            Enum.map(assignments, &Map.take(&1, [:workspace_id, :policy_set_id, :precedence]))
+        }
+
+        reply(
+          options,
+          payload,
+          [
+            "Policy sets:"
+            | Enum.map(policy_sets, fn policy_set ->
+                "  ##{policy_set.id} #{policy_set.name} [#{policy_set.status}] #{length(ControlKeel.Platform.PolicySet.rule_entries(policy_set))} rules"
+              end)
+          ] ++ assignment_lines
+        )
 
       {:error, message} ->
         {:error, message}
@@ -567,11 +661,10 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
              "precedence" => options[:precedence] || 100,
              "enabled" => true
            }) do
-      {:ok,
-       [
-         "Applied policy set ##{assignment.policy_set_id} to workspace ##{assignment.workspace_id}.",
-         "Precedence: #{assignment.precedence}"
-       ]}
+      reply(options, Map.take(assignment, [:workspace_id, :policy_set_id, :precedence]), [
+        "Applied policy set ##{assignment.policy_set_id} to workspace ##{assignment.workspace_id}.",
+        "Precedence: #{assignment.precedence}"
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Workspace id and policy set id must be integers."}
@@ -593,11 +686,10 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
              "secret" => options[:secret],
              "subscribed_events" => events
            }) do
-      {:ok,
-       [
-         "Created webhook ##{webhook.id} for workspace ##{workspace_id}.",
-         "Events: #{Enum.join(ControlKeel.Platform.IntegrationWebhook.event_list(webhook), ", ")}"
-       ]}
+      reply(options, webhook_payload(webhook), [
+        "Created webhook ##{webhook.id} for workspace ##{workspace_id}.",
+        "Events: #{Enum.join(ControlKeel.Platform.IntegrationWebhook.event_list(webhook), ", ")}"
+      ])
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
@@ -612,31 +704,43 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
       webhooks = Platform.list_webhooks(workspace_id)
       deliveries = Platform.list_deliveries(workspace_id)
 
-      {:ok,
-       [
-         "Webhooks for workspace ##{workspace_id}:"
-         | Enum.map(webhooks, fn webhook ->
-             "  ##{webhook.id} #{webhook.name} [#{webhook.status}] #{webhook.url}"
-           end)
-       ] ++
-         ["", "Recent deliveries:"] ++
-         Enum.map(deliveries, fn delivery ->
-           "  ##{delivery.id} #{delivery.event} [#{delivery.status}] attempts #{delivery.attempts}"
-         end)}
+      payload = %{
+        "webhooks" => Enum.map(webhooks, &webhook_payload/1),
+        "deliveries" => Enum.map(deliveries, &Map.take(&1, [:id, :event, :status, :attempts]))
+      }
+
+      reply(
+        options,
+        payload,
+        [
+          "Webhooks for workspace ##{workspace_id}:"
+          | Enum.map(webhooks, fn webhook ->
+              "  ##{webhook.id} #{webhook.name} [#{webhook.status}] #{webhook.url}"
+            end)
+        ] ++
+          ["", "Recent deliveries:"] ++
+          Enum.map(deliveries, fn delivery ->
+            "  ##{delivery.id} #{delivery.event} [#{delivery.status}] attempts #{delivery.attempts}"
+          end)
+      )
     else
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
     end
   end
 
-  def run_command(%{command: :webhook_replay, args: [id]}, _project_root) do
+  def run_command(%{command: :webhook_replay, args: [id], options: options}, _project_root) do
     with {:ok, parsed_id} <- parse_id(id),
          {:ok, delivery} <- Platform.replay_webhook(parsed_id) do
-      {:ok,
-       [
-         "Replayed webhook ##{parsed_id}.",
-         "Latest delivery status: #{delivery.status}"
-       ]}
+      payload = %{
+        "webhook_id" => parsed_id,
+        "delivery" => Map.take(delivery, [:id, :event, :status, :attempts])
+      }
+
+      reply(options, payload, [
+        "Replayed webhook ##{parsed_id}.",
+        "Latest delivery status: #{delivery.status}"
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Webhook id must be an integer."}
@@ -660,14 +764,13 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
       case Mission.bind_github_repo(workspace_id, owner, repo, opts) do
         {:ok, binding} ->
-          {:ok,
-           [
-             "Bound GitHub repository to workspace #{workspace_id}.",
-             "Repo: #{binding.owner}/#{binding.repo}",
-             "URL:  https://github.com/#{binding.owner}/#{binding.repo}",
-             "Default branch: #{binding.default_branch || "(unset)"}",
-             "Installation: #{binding.installation_id || "(unauthenticated)"}"
-           ]}
+          reply(options, github_repo_payload(binding), [
+            "Bound GitHub repository to workspace #{workspace_id}.",
+            "Repo: #{binding.owner}/#{binding.repo}",
+            "URL:  https://github.com/#{binding.owner}/#{binding.repo}",
+            "Default branch: #{binding.default_branch || "(unset)"}",
+            "Installation: #{binding.installation_id || "(unauthenticated)"}"
+          ])
 
         {:error, %Ecto.Changeset{} = cs} ->
           {:error, "Failed to bind repo: #{format_changeset_errors(cs)}"}
@@ -683,7 +786,8 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
          {:ok, repo} <- require_string_option(options[:repo], "repo") do
       case Mission.unbind_github_repo(workspace_id, owner, repo) do
         {:ok, _} ->
-          {:ok, ["Unbound #{owner}/#{repo} from workspace #{workspace_id}."]}
+          payload = %{"workspace_id" => workspace_id, "owner" => owner, "repo" => repo}
+          reply(options, payload, ["Unbound #{owner}/#{repo} from workspace #{workspace_id}."])
 
         {:error, :not_found} ->
           {:error, "No binding found for #{owner}/#{repo} on workspace #{workspace_id}."}
@@ -697,7 +801,9 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     with {:ok, workspace_id} <- require_integer_option(options[:workspace_id], "workspace-id") do
       case Mission.list_github_repos(workspace_id) do
         [] ->
-          {:ok, ["No GitHub repos bound to workspace #{workspace_id}."]}
+          reply(options, %{"repos" => []}, [
+            "No GitHub repos bound to workspace #{workspace_id}."
+          ])
 
         bindings ->
           rows =
@@ -705,20 +811,22 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
               "  #{b.owner}/#{b.repo}#{format_default_branch(b.default_branch)}#{format_installation(b.installation_id)}"
             end)
 
-          {:ok, ["GitHub repos bound to workspace #{workspace_id}:" | rows]}
+          reply(options, %{"repos" => Enum.map(bindings, &github_repo_payload/1)}, [
+            "GitHub repos bound to workspace #{workspace_id}:" | rows
+          ])
       end
     else
       {:error, {:missing_option, opt}} -> {:error, "Missing required option --#{opt}"}
     end
   end
 
-  def run_command(%{command: :cloud_sync_push, options: _options}, _project_root) do
+  def run_command(%{command: :cloud_sync_push, options: options}, _project_root) do
     case ControlKeel.Cloud.SyncEngine.force_sync() do
       {:ok, %{push: %{error: reason}}} ->
         {:error, "Cloud push failed: #{inspect(reason)}"}
 
       {:ok, %{push: %{pushed: n}}} ->
-        {:ok, ["Pushed #{n} record(s) to cloud."]}
+        reply(options, %{"pushed" => n}, ["Pushed #{n} record(s) to cloud."])
 
       {:error, :not_configured} ->
         {:error, "Cloud sync endpoint not configured. Set cloud_sync_endpoint first."}
@@ -734,14 +842,17 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
     end
   end
 
-  def run_command(%{command: :cloud_sync_pull, options: _options}, _project_root) do
+  def run_command(%{command: :cloud_sync_pull, options: options}, _project_root) do
     case ControlKeel.Cloud.SyncEngine.force_sync() do
       {:ok, %{pull: %{error: reason}}} ->
         {:error, "Cloud pull failed: #{inspect(reason)}"}
 
       {:ok, %{pull: pull_result}} ->
         applied = Map.get(pull_result, :inserted, 0) + Map.get(pull_result, :updated, 0)
-        {:ok, ["Pulled and applied #{applied} record(s) from cloud."]}
+
+        reply(options, %{"applied" => applied}, [
+          "Pulled and applied #{applied} record(s) from cloud."
+        ])
 
       {:error, :not_configured} ->
         {:error, "Cloud sync endpoint not configured. Set cloud_sync_endpoint first."}
@@ -772,20 +883,19 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
     case ControlKeel.Ops.SelfHost.pack(root, pack_opts) do
       {:ok, %{path: path, sha256: sha256}} ->
-        {:ok,
-         [
-           "Air-gapped bundle written: #{path}",
-           "SHA256: #{sha256}",
-           "",
-           "Ship this file to your air-gapped host. See INSTALL.md for boot instructions."
-         ]}
+        reply(options, %{"path" => path, "sha256" => sha256}, [
+          "Air-gapped bundle written: #{path}",
+          "SHA256: #{sha256}",
+          "",
+          "Ship this file to your air-gapped host. See INSTALL.md for boot instructions."
+        ])
 
       {:error, reason} ->
         {:error, reason}
     end
   end
 
-  def run_command(%{command: :selfhost_verify, options: _options}, _project_root) do
+  def run_command(%{command: :selfhost_verify, options: options}, _project_root) do
     result = ControlKeel.Ops.SelfHost.verify_environment()
 
     header = [
@@ -813,28 +923,81 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
 
     lines = header ++ required_rows ++ recommended_rows
 
+    payload = %{
+      "ready" => result.ready?,
+      "runtime_mode" => result.repo.mode,
+      "cloud_repo_enabled" => result.repo.cloud_repo_enabled?,
+      "repo_reachable" => result.repo.repo_reachable?,
+      "repo_error" => result.repo.error,
+      "required_env" => Enum.map(result.required_env, &env_check_payload/1),
+      "recommended_env" => Enum.map(result.recommended_env, &env_check_payload/1)
+    }
+
     if result.ready? do
-      {:ok, lines}
+      reply(options, payload, lines)
     else
-      {:error, Enum.join(lines, "\n")}
+      reply_error(options, Enum.join(lines, "\n"), payload)
     end
   end
 
-  def run_command(%{command: :selfhost_manifest, options: _options}, _project_root) do
+  def run_command(%{command: :selfhost_manifest, options: options}, _project_root) do
     paths = ControlKeel.Ops.SelfHost.bundle_manifest()
-    {:ok, ["Air-gapped bundle manifest:"] ++ Enum.map(paths, &"  #{&1}")}
+
+    reply(
+      options,
+      %{"paths" => paths},
+      ["Air-gapped bundle manifest:"] ++ Enum.map(paths, &"  #{&1}")
+    )
   end
 
   def run_command(%{command: :selfhost_install_guide, options: _options}, _project_root) do
     {:ok, [ControlKeel.Ops.SelfHost.install_guide()]}
   end
 
+  defp service_account_payload(account) do
+    %{
+      "id" => account.id,
+      "workspace_id" => account.workspace_id,
+      "name" => account.name,
+      "status" => account.status,
+      "oauth_client_id" => ProtocolAccess.oauth_client_id(account),
+      "scopes" => ControlKeel.Platform.ServiceAccount.scope_list(account)
+    }
+  end
+
+  defp policy_set_payload(policy_set) do
+    %{
+      "id" => policy_set.id,
+      "name" => policy_set.name,
+      "status" => policy_set.status,
+      "rule_count" => length(ControlKeel.Platform.PolicySet.rule_entries(policy_set))
+    }
+  end
+
+  defp webhook_payload(webhook) do
+    %{
+      "id" => webhook.id,
+      "workspace_id" => webhook.workspace_id,
+      "name" => webhook.name,
+      "status" => webhook.status,
+      "url" => webhook.url,
+      "events" => ControlKeel.Platform.IntegrationWebhook.event_list(webhook)
+    }
+  end
+
+  defp github_repo_payload(binding) do
+    Map.take(binding, [:workspace_id, :owner, :repo, :default_branch, :installation_id])
+  end
+
+  defp env_check_payload(check), do: %{"name" => check.name, "present" => check.present?}
+
   defp maybe_create_default_workspace(org, options) do
     create? =
       case options[:default_workspace] do
         true -> true
         false -> false
-        _ -> prompt_default_workspace?()
+        # A prompt would end up inside the JSON, so take its default answer.
+        _ -> Output.json_option?(options) or prompt_default_workspace?()
       end
 
     if create? do

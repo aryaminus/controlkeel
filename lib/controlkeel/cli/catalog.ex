@@ -318,6 +318,8 @@ defmodule ControlKeel.CLI.Catalog do
         related_skills: ["controlkeel-governance"],
         safety: %{local_write: true, mutates: true},
         overrides: %{
+          serve: %{outputs: [:text]},
+          login: %{outputs: [:text]},
           help: read_only(),
           version: read_only(),
           doctor: read_only_json(),
@@ -409,7 +411,7 @@ defmodule ControlKeel.CLI.Catalog do
         ],
         overrides: %{
           approve: mutation(),
-          allow: mutation(),
+          allow: Map.put(mutation(), :outputs, [:text]),
           pause: mutation(),
           resume: mutation()
         }
@@ -473,7 +475,8 @@ defmodule ControlKeel.CLI.Catalog do
         examples: [
           "controlkeel route-agent --task 'fix bug' --json",
           "controlkeel run task 123 --agent auto --mode auto"
-        ]
+        ],
+        overrides: %{worker_start: %{outputs: [:text]}}
       ),
       spec(
         :observability,
@@ -559,7 +562,8 @@ defmodule ControlKeel.CLI.Catalog do
         safety: %{network: true},
         related_mcp_tools: ["ck_mcp_discover", "ck_tool_health", "ck_load_resources"],
         related_skills: ["agent-integration"],
-        examples: ["controlkeel mcp --project-root /abs/path", "controlkeel mcp registry list"]
+        examples: ["controlkeel mcp --project-root /abs/path", "controlkeel mcp registry list"],
+        overrides: %{mcp: %{outputs: [:text]}}
       ),
       spec(
         :skills_plugins_hooks,
