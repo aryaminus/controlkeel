@@ -20,6 +20,7 @@ ControlKeel is the control plane for AI-agent work: policy gates, findings, proo
 - [autonomy-and-findings.md](autonomy-and-findings.md): findings, approvals, autonomy posture, hook enforcement, typed memory lifecycle, and intent-based human gates
 - [agent-specs.md](agent-specs.md): reusable agent/task behavior contracts for specs, reviews, and benchmarks
 - [observability-feedback-loop.md](observability-feedback-loop.md): local eval-to-draft-to-benchmark-to-promotion-advisory workflow with regression evidence
+- [capability-matrix.md](capability-matrix.md): what the CLI, MCP, API and web must, may and must not offer, and what only people can do
 - [control-plane-claim-matrix.md](control-plane-claim-matrix.md): README claim-to-test matrix for governance, memory, cloud sync, and human gates
 - [testing/evidence.md](testing/evidence.md): application performance baselines, profiling evidence, and the reviewed boundary for future browser/visual tests
 - [testing/harness-tools.md](testing/harness-tools.md): commit-linked performance comparison, generated test inventory audits, and bounded BEAM profiling plans
