@@ -23,6 +23,7 @@ defmodule ControlKeel.Mission.WorkspaceOwnershipTest do
     "nhi_audit_events" => "service account",
     "orgs" => "is the tenant",
     "review_audit_events" => "review",
+    "revoked_access_tokens" => "random token id, no tenant data",
     "rollback_snapshots" => "session",
     "schema_migrations" => "not tenant data",
     "session_digests" => "session",

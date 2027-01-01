@@ -30,14 +30,20 @@ defmodule ControlKeel.CapabilityMatrixTest do
       web: ["GET S/connect"]
     },
     "Program and server" => %{
-      cli: ~w(serve help version doctor capabilities update status watch mcp mcp_guardrails_list
+      cli: ~w(serve help version doctor capabilities agent_commands update status watch mcp
+              mcp_guardrails_list
               mcp_registry_check mcp_registry_list registry_status_acp registry_sync_acp
               tool_groups_suggest),
       mcp: ~w(ck_load_resources)
     },
     "Sign-in" => %{
       cli: ~w(login logout whoami),
-      api: ["POST /oauth/token", "POST /oauth/device_token", "POST /device_authorization"],
+      api: [
+        "POST /oauth/token",
+        "POST /oauth/revoke",
+        "POST /oauth/device_token",
+        "POST /device_authorization"
+      ],
       web: [
         "GET /auth/login",
         "GET /auth/logout",

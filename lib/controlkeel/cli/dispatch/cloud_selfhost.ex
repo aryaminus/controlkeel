@@ -963,7 +963,9 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
       "name" => account.name,
       "status" => account.status,
       "oauth_client_id" => ProtocolAccess.oauth_client_id(account),
-      "scopes" => ControlKeel.Platform.ServiceAccount.scope_list(account)
+      "scopes" => ControlKeel.Platform.ServiceAccount.scope_list(account),
+      "expires_at" => account.expires_at,
+      "previous_token_expires_at" => account.previous_token_expires_at
     }
   end
 
