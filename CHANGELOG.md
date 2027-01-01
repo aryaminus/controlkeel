@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.6 — 2027-01-01
+
+### What's changed
+
+- Merge commit from fork
+- chore: remove unused imports (#432)
+- Merge commit from fork
+
 ## v0.5.5 — 2027-01-01
 
 ### What's changed
