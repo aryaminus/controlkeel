@@ -790,12 +790,6 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
     end
   end
 
-  # Pi renames `.pi/commands`, where earlier releases put these, to `.pi/prompts`.
-  defp inferred_artifact_targets(%{"target" => "pi-native", "destination" => dest}, _root)
-       when is_binary(dest) do
-    [{:ck_dir, Path.join(dest, "prompts")}, {:ck_dir, Path.join(dest, "commands")}]
-  end
-
   defp inferred_artifact_targets(_attrs, _root), do: []
 
   defp cleanup_artifact_target({_kind, nil}, _root, _force), do: []

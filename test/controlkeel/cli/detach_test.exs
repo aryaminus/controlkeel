@@ -390,16 +390,21 @@ defmodule ControlKeel.CLI.DetachTest do
     end
   end
 
-  test "detach removes Pi prompts, also ones Pi moved from an older install", %{tmp: tmp} do
+  test "detach removes only the Pi prompts nobody edited", %{tmp: tmp} do
     parsed = %{command: :attach, args: ["pi"], options: %{project_root: tmp}}
     capture_io(fn -> assert 0 == CLI.execute(parsed, project_root: tmp) end)
 
     prompts = Path.join(tmp, ".pi/prompts")
-    File.write!(Path.join(prompts, "controlkeel-last.md"), "from an older release")
+    assert "controlkeel-review.md" in File.ls!(prompts)
+    File.write!(Path.join(prompts, "controlkeel-last.md"), "edited by me")
+    File.write!(Path.join(prompts, "controlkeel-notes.md"), "mine")
     File.write!(Path.join(prompts, "deploy.md"), "mine")
 
     run_detach(tmp, "pi")
-    assert File.ls!(prompts) == ["deploy.md"]
+
+    assert Enum.sort(File.ls!(prompts)) ==
+             ["controlkeel-last.md", "controlkeel-notes.md", "deploy.md"]
+
     refute File.exists?(Path.join(tmp, ".pi/mcp.json"))
   end
 
