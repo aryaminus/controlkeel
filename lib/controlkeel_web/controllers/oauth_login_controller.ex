@@ -205,7 +205,7 @@ defmodule ControlKeelWeb.OAuthLoginController do
                ~p"/auth/oidc/#{provider.org.slug}/#{provider.slug}/callback"
            ),
          :ok <- check_domain(provider, email),
-         {:ok, user, _created} <- Accounts.find_or_create_user(email, name) do
+         {:ok, user, _created} <- Accounts.find_or_create_org_user(email, name, provider.org_id) do
       invitation_token = get_session(conn, :pending_invitation_token)
 
       conn
@@ -238,6 +238,15 @@ defmodule ControlKeelWeb.OAuthLoginController do
         conn
         |> clear_oauth_session()
         |> put_flash(:error, "That email domain is not allowed for this provider.")
+        |> redirect(to: ~p"/auth/login")
+
+      {:error, :other_organization} ->
+        conn
+        |> clear_oauth_session()
+        |> put_flash(
+          :error,
+          "This account also belongs to another organization. Sign in with your usual method."
+        )
         |> redirect(to: ~p"/auth/login")
 
       {:error, :undecryptable_secret} ->

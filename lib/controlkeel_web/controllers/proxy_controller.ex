@@ -51,7 +51,7 @@ defmodule ControlKeelWeb.ProxyController do
          extracted <- Payload.extract_request(provider, tool, decoded_body),
          {:ok, preflight} <-
            Governor.preflight(session, provider, upstream_path, extracted,
-             path: conn.request_path,
+             path: Proxy.redacted_path(provider, upstream_path),
              kind: "text",
              timeout_ms: Proxy.timeout_ms()
            ) do
@@ -108,7 +108,7 @@ defmodule ControlKeelWeb.ProxyController do
          extracted <- Payload.extract_request(provider, tool, %{}),
          {:ok, preflight} <-
            Governor.preflight(session, provider, upstream_path, extracted,
-             path: conn.request_path,
+             path: Proxy.redacted_path(provider, upstream_path),
              kind: "text",
              timeout_ms: Proxy.timeout_ms()
            ) do
@@ -163,7 +163,7 @@ defmodule ControlKeelWeb.ProxyController do
              response_payload <- Payload.extract_response(provider, tool, decoded_response),
              {:ok, postflight} <-
                Governor.postflight(session, provider, response_payload,
-                 path: conn.request_path,
+                 path: Proxy.redacted_path(provider, upstream_path),
                  kind: "text",
                  phase: "response",
                  timeout_ms: Proxy.timeout_ms()
@@ -176,7 +176,7 @@ defmodule ControlKeelWeb.ProxyController do
               budget_estimate(preflight),
               response_payload.usage,
               model: extracted.model,
-              route: conn.request_path,
+              route: Proxy.redacted_path(provider, upstream_path),
               rate_limit: rate_limit_metadata(response.headers)
             )
 
@@ -197,7 +197,7 @@ defmodule ControlKeelWeb.ProxyController do
                 proxy_tool(provider, upstream_path),
                 budget_estimate(preflight),
                 nil,
-                route: conn.request_path,
+                route: Proxy.redacted_path(provider, upstream_path),
                 rate_limit: rate_limit_metadata(response.headers)
               )
 
@@ -247,7 +247,7 @@ defmodule ControlKeelWeb.ProxyController do
             model: extracted.model,
             parser: SSE.new(),
             usage: nil,
-            route: conn.request_path,
+            route: Proxy.redacted_path(provider, upstream_path),
             rate_limit: rate_limit_metadata(response.headers)
           }
         )

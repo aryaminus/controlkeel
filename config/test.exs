@@ -43,6 +43,9 @@ config :controlkeel, ControlKeelWeb.Endpoint,
   secret_key_base: "WKdOFVNJM1GGdfNm6wGhIiG+egBfTkfk/noG5Z1HAD1fsvZWVphETtOWJquCQdwZ",
   server: false
 
+# Phoenix.ConnTest requests use this Host.
+config :controlkeel, local_allowed_hosts: ["www.example.com"]
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

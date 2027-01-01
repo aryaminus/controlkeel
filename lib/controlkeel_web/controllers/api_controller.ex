@@ -23,12 +23,27 @@ defmodule ControlKeelWeb.ApiController do
   alias ControlKeel.ProviderBroker
   alias ControlKeel.Mcp.ProtocolAccess
   alias ControlKeel.Repo
+  alias ControlKeel.Runtime.Mode
   alias ControlKeel.Scanner.FastPath
   alias ControlKeel.Skills
   alias ControlKeel.Skills.Registry
   alias ControlKeel.Skills.SkillTarget
 
   @local_actions ~w(list_providers provider_status set_default_provider bootstrap_project review_diff review_pr install_github_governance list_skills get_skill list_skill_targets list_agents export_skills install_skills prune_skill_duplicates token_audit download_skill_bundle run_task run_session)a
+  # Endpoints that answer for the caller's whole workspace, so no record is looked
+  # up to check access against. Benchmark results count as proof, runs as work.
+  @workspace_scopes %{
+    list_sessions: "sessions:read",
+    improvement_summary: "sessions:read",
+    list_proofs: "proofs:read",
+    get_budget: "budget:read",
+    list_benchmarks: "proofs:read",
+    get_benchmark_run: "proofs:read",
+    compare_benchmark_run: "proofs:read",
+    export_benchmark_run: "proofs:read",
+    create_benchmark_run: "tasks:execute",
+    import_benchmark_result: "tasks:execute"
+  }
   @numeric_path_params ~w(id session_id task_id policy_set_id)
 
   def action(conn, _opts) do
@@ -42,7 +57,7 @@ defmodule ControlKeelWeb.ApiController do
       end
 
     cond do
-      ControlKeel.Runtime.Mode.current() != :local and action_name(conn) in @local_actions ->
+      Mode.current() != :local and action_name(conn) in @local_actions ->
         conn |> put_status(:forbidden) |> json(%{error: "local mode required"})
 
       Enum.any?(@numeric_path_params, fn key ->
@@ -50,6 +65,9 @@ defmodule ControlKeelWeb.ApiController do
             match?({:error, :invalid_integer}, parse_path_id(conn.path_params[key]))
       end) ->
         conn |> put_status(:not_found) |> json(%{error: "not found"})
+
+      authorize_own_workspace(conn, @workspace_scopes[action_name(conn)]) != :ok ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 
       true ->
         apply(__MODULE__, action_name(conn), [conn, conn.params])
@@ -141,6 +159,7 @@ defmodule ControlKeelWeb.ApiController do
     with {:ok, review_id} <- parse_integer_param(id),
          {:ok, review} <- fetch_review(review_id),
          :ok <- authorize_session_access(conn, review.session_id, "reviews:write"),
+         :ok <- authorize_human_decision(conn),
          {:ok, updated} <- Mission.respond_review(review, attrs) do
       json(conn, %{review: review_summary(updated)})
     else
@@ -265,7 +284,7 @@ defmodule ControlKeelWeb.ApiController do
 
   defp authorize_context(%{assigns: %{api_auth: %{type: type}}}, _params)
        when type in [:local, :bootstrap] do
-    if ControlKeel.Runtime.Mode.current() == :local, do: :ok, else: {:error, :forbidden}
+    if Mode.current() == :local, do: :ok, else: {:error, :forbidden}
   end
 
   defp authorize_context(_conn, _params), do: {:error, :forbidden}
@@ -278,11 +297,11 @@ defmodule ControlKeelWeb.ApiController do
       end
 
     sessions = Mission.list_recent_sessions(limit, current_workspace_id(conn))
-    benchmark_summary = Benchmark.benchmark_summary()
+    {:ok, benchmark_scope} = benchmark_workspace_scope(conn)
 
     json(conn, %{
       summary: AutonomyLoop.workspace_improvement_summary(sessions),
-      benchmark_summary: benchmark_summary_payload(benchmark_summary),
+      benchmark_summary: benchmark_summary_payload(Benchmark.benchmark_summary(benchmark_scope)),
       sessions:
         Enum.map(sessions, fn session ->
           Map.merge(session_summary(session), %{
@@ -389,15 +408,32 @@ defmodule ControlKeelWeb.ApiController do
   def validate(conn, params) do
     input = Map.take(params, ~w(content path kind session_id domain_pack))
 
-    result = FastPath.scan(input)
+    case authorize_validate(conn, input["session_id"]) do
+      :ok ->
+        result = FastPath.scan(input)
 
-    json(conn, %{
-      allowed: result.allowed,
-      decision: result.decision,
-      summary: result.summary,
-      findings: Enum.map(result.findings, &finding_summary/1),
-      advisory: result.advisory
-    })
+        json(conn, %{
+          allowed: result.allowed,
+          decision: result.decision,
+          summary: result.summary,
+          findings: Enum.map(result.findings, &finding_summary/1),
+          advisory: result.advisory
+        })
+
+      {:error, :forbidden} ->
+        conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
+    end
+  end
+
+  # The result reflects the session's policies and budget, so a service account
+  # may only name a session it can validate in.
+  defp authorize_validate(conn, session_id) do
+    if is_nil(session_id) or is_nil(current_service_account(conn)),
+      do: :ok,
+      else: authorize_session_access(conn, session_id, "validate:run")
   end
 
   # ─── Findings ────────────────────────────────────────────────────────────────
@@ -451,16 +487,21 @@ defmodule ControlKeelWeb.ApiController do
 
       task ->
         with :ok <- authorize_task_access(conn, task.id, "tasks:execute") do
-          attrs = Map.take(params, ~w(status title validation_gate metadata))
+          attrs = params |> Map.take(~w(status title validation_gate metadata)) |> keep_gate(task)
 
-          case Mission.update_task(task, attrs) do
+          case update_or_complete_task(task, attrs) do
             {:ok, updated} ->
               json(conn, %{task: task_summary(updated)})
 
-            {:error, changeset} ->
+            {:error, %Ecto.Changeset{} = changeset} ->
               conn
               |> put_status(:unprocessable_entity)
               |> json(%{error: "invalid attrs", details: changeset_errors(changeset)})
+
+            _blocked ->
+              conn
+              |> put_status(:conflict)
+              |> json(%{error: "task cannot be completed until its findings and proof are clear"})
           end
         else
           {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
@@ -470,6 +511,23 @@ defmodule ControlKeelWeb.ApiController do
     Ecto.NoResultsError ->
       conn |> put_status(:not_found) |> json(%{error: "task not found"})
   end
+
+  # Completion goes through the same gates as POST /tasks/:id/complete.
+  defp update_or_complete_task(task, %{"status" => "done"} = attrs) do
+    with {:ok, task} <- Mission.update_task(task, Map.delete(attrs, "status")),
+         do: Mission.complete_task(task)
+  end
+
+  defp update_or_complete_task(task, attrs), do: Mission.update_task(task, attrs)
+
+  # `review_gate` records whether a person approved the plan, so callers can
+  # neither set nor drop it.
+  defp keep_gate(%{"metadata" => metadata} = attrs, task) when is_map(metadata) do
+    gate = Map.take(task.metadata || %{}, ["review_gate"])
+    Map.put(attrs, "metadata", metadata |> Map.delete("review_gate") |> Map.merge(gate))
+  end
+
+  defp keep_gate(attrs, _task), do: attrs
 
   # ─── Proof Bundle ─────────────────────────────────────────────────────────────
 
@@ -684,13 +742,9 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   defp benchmark_workspace_scope(conn) do
-    if ControlKeel.Runtime.Mode.current() == :local do
-      {:ok, []}
-    else
-      case current_workspace_id(conn) do
-        ws_id when is_integer(ws_id) -> {:ok, [workspace_ids: [ws_id]]}
-        _ -> {:error, :forbidden}
-      end
+    case current_workspace_id(conn) do
+      ws_id when is_integer(ws_id) -> {:ok, [workspace_ids: [ws_id]]}
+      nil -> if Mode.current() == :local, do: {:ok, []}, else: {:error, :forbidden}
     end
   end
 
@@ -700,20 +754,13 @@ defmodule ControlKeelWeb.ApiController do
   defp maybe_put_benchmark_workspace(attrs, _), do: attrs
 
   defp fetch_authorized_benchmark_run(conn, id) do
-    case Benchmark.get_run(id) do
-      nil ->
-        {:error, :not_found}
-
-      run ->
-        if ControlKeel.Runtime.Mode.current() == :local do
-          {:ok, run}
-        else
-          case current_workspace_id(conn) do
-            ws_id when is_integer(ws_id) and run.workspace_id == ws_id -> {:ok, run}
-            ws_id when is_integer(ws_id) -> {:error, :not_found}
-            _ -> {:error, :forbidden}
-          end
-        end
+    with {:ok, scope} <- benchmark_workspace_scope(conn),
+         %{} = run <- Benchmark.get_run(id),
+         true <- scope == [] or run.workspace_id in scope[:workspace_ids] do
+      {:ok, run}
+    else
+      {:error, :forbidden} -> {:error, :forbidden}
+      _missing_or_foreign -> {:error, :not_found}
     end
   end
 
@@ -992,7 +1039,7 @@ defmodule ControlKeelWeb.ApiController do
           |> put_status(:unprocessable_entity)
           |> json(%{
             error: "budget_exhausted",
-            message: "Session budget exhausted; use skip_budget_check/force to bypass."
+            message: budget_exhausted_message(current_service_account(conn))
           })
 
         {:error, reason} ->
@@ -1003,6 +1050,12 @@ defmodule ControlKeelWeb.ApiController do
       {:error, :not_found} -> conn |> put_status(:not_found) |> json(%{error: "task not found"})
     end
   end
+
+  defp budget_exhausted_message(nil),
+    do: "Session budget exhausted; use skip_budget_check/force to bypass."
+
+  defp budget_exhausted_message(_service_account),
+    do: "Session budget exhausted; ask a person to raise it."
 
   def heartbeat_task(conn, %{"id" => task_id} = params) do
     with :ok <- authorize_task_access(conn, task_id, "tasks:report") do
@@ -1100,12 +1153,16 @@ defmodule ControlKeelWeb.ApiController do
 
       case Platform.provision_agent_identity(String.to_integer(workspace_id), params,
              actor: actor,
-             created_by_user_id: created_by_user_id
+             created_by_user_id: created_by_user_id,
+             granted_by: current_service_account(conn)
            ) do
         {:ok, %{service_account: account, token: token}} ->
           conn
           |> put_status(:created)
           |> json(%{service_account: service_account_summary(account), token: token})
+
+        {:error, :forbidden} ->
+          forbidden_scopes(conn)
 
         {:error, changeset} ->
           conn
@@ -1127,9 +1184,15 @@ defmodule ControlKeelWeb.ApiController do
                authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:write") do
           actor = api_audit_actor(conn)
 
-          case Platform.rotate_agent_identity_token(String.to_integer(id), actor: actor) do
+          case Platform.rotate_agent_identity_token(String.to_integer(id),
+                 actor: actor,
+                 granted_by: current_service_account(conn)
+               ) do
             {:ok, %{service_account: updated, token: token}} ->
               json(conn, %{service_account: service_account_summary(updated), token: token})
+
+            {:error, :forbidden} ->
+              forbidden_scopes(conn)
 
             {:error, :expired} ->
               conn
@@ -1143,6 +1206,15 @@ defmodule ControlKeelWeb.ApiController do
           {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
+  end
+
+  defp forbidden_scopes(conn) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{
+      error: "forbidden",
+      message: "A service account cannot grant or obtain scopes it does not hold."
+    })
   end
 
   def revoke_service_account(conn, %{"id" => id}) do

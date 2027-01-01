@@ -136,6 +136,10 @@ Optional:
 | `CONTROLKEEL_CLOUD_TELEMETRY_ENDPOINT` | Sender-side telemetry endpoint override. | unset |
 | `LOGGER_LEVEL` | Logger level. | `info` |
 
+`CONTROLKEEL_LISTEN_ALL` and `CONTROLKEEL_ALLOWED_HOSTS` apply to local mode only
+(see [getting started](getting-started.md#1-start-controlkeel)). Hosted modes always
+listen on every interface.
+
 ## Backups and cutover
 
 - Back up Postgres; it owns cloud-side findings, reviews, memory, org data, workspace keys, and telemetry metadata.

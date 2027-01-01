@@ -616,7 +616,11 @@ defmodule ControlKeel.MCP.Protocol do
             "description" =>
               "Origin category of the record (e.g., developer, tool_output, human_review)."
           },
-          "trust_level" => %{"type" => "string", "enum" => TrustBoundary.trust_levels()},
+          "trust_level" => %{
+            "type" => "string",
+            "enum" => TrustBoundary.trust_levels(),
+            "description" => "May lower the trust implied by source_type, never raise it."
+          },
           "intended_use" => %{
             "type" => "string",
             "enum" => TrustBoundary.intended_uses(),

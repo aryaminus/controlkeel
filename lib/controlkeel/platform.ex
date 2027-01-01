@@ -5,6 +5,7 @@ defmodule ControlKeel.Platform do
 
   alias Ecto.Multi
   alias ControlKeel.{AuditExports, Budget, Mission, Repo}
+  alias ControlKeel.Authz.Scopes
   alias ControlKeel.Mission.Decomposition
   alias ControlKeel.Mission.{ProofBundle, Session, SessionTranscript, Task}
 
@@ -19,7 +20,8 @@ defmodule ControlKeel.Platform do
     TaskEdge,
     TaskGraph,
     TaskRun,
-    WorkspacePolicySet
+    WorkspacePolicySet,
+    OutboundGuard
   }
 
   alias ControlKeel.Policy.Rule
@@ -97,6 +99,8 @@ defmodule ControlKeel.Platform do
       credential, recorded as trusted ownership. Always overrides any
       `created_by_user_id` present in `attrs`. Omitted (nil) for
       system/CLI-minted accounts, which user erasure must not revoke.
+    * `:granted_by` — the service account making the request, if any. It can only
+      hand out scopes it holds; otherwise `{:error, :forbidden}` is returned.
 
   Returns `{:error, %Ecto.Changeset{}}` when either key is malformed or when
   an explicit expiry is not in the future, so a credential can never be
@@ -120,12 +124,22 @@ defmodule ControlKeel.Platform do
 
     with {:ok, expires_at} <- parse_expiry(expiry_opts),
          :ok <- ensure_future_expiry(expires_at),
-         {:ok, account} <-
-           %ServiceAccount{}
-           |> ServiceAccount.changeset(Map.put(attrs, "expires_at", expires_at))
-           |> Repo.insert() do
+         changeset =
+           ServiceAccount.changeset(%ServiceAccount{}, Map.put(attrs, "expires_at", expires_at)),
+         :ok <- ensure_grantable(opts[:granted_by], Ecto.Changeset.apply_changes(changeset)),
+         {:ok, account} <- Repo.insert(changeset) do
       {:ok, %{service_account: account, token: token}}
     end
+  end
+
+  # A service account must not obtain scopes it lacks by minting or rotating
+  # another account. People and local callers pass no `granted_by`.
+  defp ensure_grantable(nil, _account), do: :ok
+
+  defp ensure_grantable(%ServiceAccount{} = granter, account) do
+    if Scopes.covers?(ServiceAccount.scope_list(granter), ServiceAccount.scope_list(account)),
+      do: :ok,
+      else: {:error, :forbidden}
   end
 
   def revoke_service_account(id) when is_integer(id) do
@@ -145,6 +159,8 @@ defmodule ControlKeel.Platform do
 
   An already-expired account is not rotated unless a fresh expiry is supplied,
   which would otherwise hand back a token that fails on first use.
+
+  `:granted_by` works as in `create_service_account/3`.
   """
   def rotate_service_account(id, opts \\ []) when is_integer(id) do
     case Repo.get(ServiceAccount, id) do
@@ -152,7 +168,8 @@ defmodule ControlKeel.Platform do
         {:error, :not_found}
 
       account ->
-        with {:ok, expiry_attrs} <- rotation_expiry_attrs(account, opts) do
+        with :ok <- ensure_grantable(opts[:granted_by], account),
+             {:ok, expiry_attrs} <- rotation_expiry_attrs(account, opts) do
           token = generate_token()
 
           attrs =
@@ -264,7 +281,7 @@ defmodule ControlKeel.Platform do
 
     required_scopes
     |> List.wrap()
-    |> Enum.any?(&ControlKeel.Authz.Scopes.matches?(granted, &1))
+    |> Enum.any?(&Scopes.matches?(granted, &1))
   end
 
   def list_policy_sets(org_id)
@@ -432,6 +449,13 @@ defmodule ControlKeel.Platform do
     end
   end
 
+  @doc "Replays a webhook's last delivery, only if the workspace owns the webhook."
+  def replay_webhook(id, workspace_id) when is_integer(id) and is_integer(workspace_id) do
+    if Repo.get_by(IntegrationWebhook, id: id, workspace_id: workspace_id),
+      do: replay_webhook(id),
+      else: {:error, :not_found}
+  end
+
   def replay_webhook(id) when is_integer(id) do
     IntegrationDelivery
     |> where([delivery], delivery.webhook_id == ^id)
@@ -592,15 +616,24 @@ defmodule ControlKeel.Platform do
     {:ok, graph(session_id)}
   end
 
+  @doc """
+  Claims a task and starts a run, if the session budget has room.
+
+  People and local callers may skip the budget check. A service account may not,
+  and cannot talk its way past it either: the task's own estimate is the least it
+  is charged with, and its claimed provider is not taken as free.
+  """
   def claim_task(task_id, service_account \\ nil, attrs \\ %{}) do
     with %Task{} = task <- Mission.get_task(task_id),
          true <- task.status in ["ready", "queued", "in_progress"] || {:error, :invalid_status} do
       normalized = Utils.stringify_keys_deep_list(attrs)
 
       skip_budget_check =
-        Utils.truthy?(Map.get(normalized, "skip_budget_check")) ||
-          Utils.truthy?(Map.get(normalized, "allow_budget_exhausted")) ||
-          Utils.truthy?(Map.get(normalized, "force"))
+        is_nil(service_account) &&
+          Enum.any?(
+            ~w(skip_budget_check allow_budget_exhausted force),
+            &Utils.truthy?(Map.get(normalized, &1))
+          )
 
       estimated_cost =
         case Map.get(normalized, "estimated_cost_cents") do
@@ -619,6 +652,11 @@ defmodule ControlKeel.Platform do
         end
 
       provider = Map.get(normalized, "provider") || "openai"
+
+      {provider, estimated_cost} =
+        if service_account,
+          do: {"openai", max(estimated_cost, task.estimated_cost_cents || 0)},
+          else: {provider, estimated_cost}
 
       budget_ok =
         if skip_budget_check do
@@ -1040,8 +1078,13 @@ defmodule ControlKeel.Platform do
   end
 
   defp post_delivery(delivery, body, signature) do
-    Req.post(
-      url: delivery.webhook.url,
+    with {:ok, target} <- OutboundGuard.request_options(delivery.webhook.url) do
+      Req.post(target ++ delivery_options(delivery, body, signature))
+    end
+  end
+
+  defp delivery_options(delivery, body, signature) do
+    [
       body: body,
       headers: [
         {"content-type", "application/json"},
@@ -1054,7 +1097,7 @@ defmodule ControlKeel.Platform do
       decode_body: false,
       # Retries are counted here; Req's own would hide them.
       retry: false
-    )
+    ]
   end
 
   # Postgres counts code points, and rejects invalid UTF-8 and NUL bytes.
@@ -1155,10 +1198,17 @@ defmodule ControlKeel.Platform do
     end
   end
 
+  # `review_gate` records a person's plan approval; a worker's report must not
+  # be able to open it.
+  defp merge_reported_metadata(task, metadata) do
+    reported = metadata |> Utils.stringify_keys_deep_list() |> Map.delete("review_gate")
+    Map.merge(task.metadata || %{}, reported)
+  end
+
   defp apply_task_report(task, "done", output, metadata) do
     with {:ok, updated_task} <-
            Mission.update_task(task, %{
-             metadata: Map.merge(task.metadata || %{}, Utils.stringify_keys_deep_list(metadata))
+             metadata: merge_reported_metadata(task, metadata)
            }),
          {:ok, done_task} <- Mission.complete_task(updated_task.id) do
       _ = output
@@ -1179,7 +1229,7 @@ defmodule ControlKeel.Platform do
 
     Mission.update_task(task, %{
       status: status,
-      metadata: Map.merge(task.metadata || %{}, Utils.stringify_keys_deep_list(metadata))
+      metadata: merge_reported_metadata(task, metadata)
     })
   end
 
@@ -1412,10 +1462,13 @@ defmodule ControlKeel.Platform do
           | {:error, term()}
   def provision_agent_identity(workspace_id, attrs, opts \\ []) do
     actor = Keyword.get(opts, :actor)
-    created_by_user_id = Keyword.get(opts, :created_by_user_id)
 
     with {:ok, %{service_account: account, token: token}} <-
-           create_service_account(workspace_id, attrs, created_by_user_id: created_by_user_id) do
+           create_service_account(
+             workspace_id,
+             attrs,
+             Keyword.take(opts, [:created_by_user_id, :granted_by])
+           ) do
       record_nhi_event(account.id, "provisioned",
         actor: actor,
         metadata: %{
@@ -1459,7 +1512,8 @@ defmodule ControlKeel.Platform do
   def rotate_agent_identity_token(id, opts \\ []) when is_integer(id) do
     actor = Keyword.get(opts, :actor)
 
-    with {:ok, %{service_account: account, token: token}} <- rotate_service_account(id) do
+    with {:ok, %{service_account: account, token: token}} <-
+           rotate_service_account(id, Keyword.take(opts, [:granted_by])) do
       record_nhi_event(id, "token_rotated",
         actor: actor,
         metadata: %{

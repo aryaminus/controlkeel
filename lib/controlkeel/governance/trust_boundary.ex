@@ -82,11 +82,8 @@ defmodule ControlKeel.Governance.TrustBoundary do
       if kind in ["code", "shell"] and not explicit_trust_level? do
         "untrusted"
       else
-        Utils.normalize_enum(
-          raw_trust_level,
-          @trust_levels,
-          inferred_trust_level(source_type)
-        )
+        implied = inferred_trust_level(source_type)
+        lower_trust(implied, Utils.normalize_enum(raw_trust_level, @trust_levels, implied))
       end
 
     intended_use =
@@ -407,6 +404,14 @@ defmodule ControlKeel.Governance.TrustBoundary do
   end
 
   defp normalize_capabilities(_value), do: []
+
+  # A caller may declare less trust than its source implies, never more.
+  # @trust_levels runs from most to least trusted.
+  defp lower_trust(implied, declared) do
+    Enum.max_by([implied, declared], fn level ->
+      Enum.find_index(@trust_levels, &(&1 == level))
+    end)
+  end
 
   defp inferred_trust_level(source_type)
        when source_type in ~w(system controlkeel developer human_review approved_skill),

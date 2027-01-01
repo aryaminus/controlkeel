@@ -79,7 +79,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 RUN mkdir -p /data && chown nobody:root /app /data
 # `nobody` has no usable home, so state needs a writable place.
+# Published ports reach the container's own interface, not its loopback, so
+# listen on all of them. Publish to 127.0.0.1 on the host: local mode has no login.
 ENV MIX_ENV=prod \
+    CONTROLKEEL_LISTEN_ALL=true \
     CONTROLKEEL_HOME=/data \
     DATABASE_PATH=/data/controlkeel.db
 

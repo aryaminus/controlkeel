@@ -185,6 +185,36 @@ defmodule ControlKeel.Runtime.DefaultsTest do
     )
   end
 
+  test "the packaged app listens on loopback in local mode unless told otherwise",
+       %{tmp_home: tmp_home} do
+    runtime_config = Path.expand("../../../config/runtime.exs", __DIR__)
+    all = {0, 0, 0, 0, 0, 0, 0, 0}
+
+    for {mode, listen_all, expected} <- [
+          {nil, nil, {127, 0, 0, 1}},
+          {"local", nil, {127, 0, 0, 1}},
+          {"local", "true", all},
+          {"self_hosted", nil, all},
+          {"cloud", nil, all}
+        ] do
+      with_envs(
+        %{
+          "CONTROLKEEL_RUNTIME_MODE" => mode,
+          "CONTROLKEEL_LISTEN_ALL" => listen_all,
+          "CONTROLKEEL_FLY_PROXY_CLIENT_IP" => nil,
+          "CONTROLKEEL_HOME" => tmp_home,
+          "DATABASE_PATH" => nil,
+          "DATABASE_URL" => (mode == "cloud" && "ecto://localhost/unused") || nil,
+          "SECRET_KEY_BASE" => String.duplicate("k", 64)
+        },
+        fn ->
+          config = Config.Reader.read!(runtime_config, env: :prod)
+          assert get_in(config, [:controlkeel, ControlKeelWeb.Endpoint, :http, :ip]) == expected
+        end
+      )
+    end
+  end
+
   test "secret_key_base is generated once and then reused", %{tmp_home: tmp_home} do
     with_envs(%{"SECRET_KEY_BASE" => nil, "HOME" => tmp_home}, fn ->
       first = Defaults.secret_key_base()

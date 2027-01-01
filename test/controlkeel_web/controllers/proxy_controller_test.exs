@@ -97,6 +97,45 @@ defmodule ControlKeelWeb.ProxyControllerTest do
 
     assert message =~ "Blocked"
     assert Repo.aggregate(Invocation, :count, :id) == 0
+
+    findings = Repo.all(ControlKeel.Mission.Finding)
+    assert findings != []
+    refute inspect(findings, limit: :infinity) =~ session.proxy_token
+  end
+
+  test "the session's proxy token stays out of records and logs", %{conn: conn, bypass: bypass} do
+    session = session_fixture(%{budget_cents: 5_000, daily_budget_cents: 5_000, spent_cents: 0})
+
+    Bypass.expect_once(bypass, "POST", "/v1/responses", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, Jason.encode!(%{"output_text" => "ok"}))
+    end)
+
+    level = Logger.level()
+    Logger.configure(level: :debug)
+    on_exit(fn -> Logger.configure(level: level) end)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert conn
+               |> put_req_header("content-type", "application/json")
+               |> post(
+                 "/proxy/openai/#{session.proxy_token}/v1/responses",
+                 Jason.encode!(%{"model" => "o4-mini", "input" => "hello"})
+               )
+               |> json_response(200)
+
+        get(conn, "/invitations/raw-invitation-token")
+      end)
+
+    # Ecto's debug output prints query values; request logging must not.
+    requests = log |> String.split("\n") |> Enum.filter(&(&1 =~ ~r"(GET|POST) /|Parameters"))
+    assert Enum.any?(requests, &(&1 =~ "[FILTERED]"))
+    refute Enum.any?(requests, &(&1 =~ session.proxy_token or &1 =~ "raw-invitation-token"))
+
+    assert Repo.one!(Invocation).metadata["route"] == "/proxy/openai/[REDACTED]/v1/responses"
+    refute inspect(session, limit: :infinity) =~ session.proxy_token
   end
 
   test "blocks semgrep-only code findings before forwarding", %{conn: conn} do

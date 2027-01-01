@@ -2,6 +2,7 @@ defmodule ControlKeel.ProviderBroker.Config do
   @moduledoc false
 
   alias ControlKeel.Runtime.Paths
+  alias ControlKeel.Runtime.PrivateFile
   alias ControlKeel.Utils
 
   @version 1
@@ -35,7 +36,7 @@ defmodule ControlKeel.ProviderBroker.Config do
     path = Paths.config_path()
 
     with :ok <- File.mkdir_p(Path.dirname(path)),
-         :ok <- File.write(path, Jason.encode!(config, pretty: true) <> "\n") do
+         :ok <- PrivateFile.write(path, Jason.encode!(config, pretty: true) <> "\n") do
       {:ok, config}
     end
   end

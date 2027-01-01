@@ -2083,6 +2083,13 @@ defmodule ControlKeel.Mission do
     end
   end
 
+  # The name becomes a directory, so it must not be able to leave the skill tree.
+  defp validate_skill_name(name) do
+    if is_binary(name) and name =~ ~r/\A[a-z0-9][a-z0-9_-]*\z/,
+      do: :ok,
+      else: {:error, {:invalid_arguments, "`current_skill_name` is not a valid skill name"}}
+  end
+
   @doc """
   Validates and then applies a skill-evolution packet to the project skill tree.
 
@@ -2094,11 +2101,12 @@ defmodule ControlKeel.Mission do
   """
   def apply_skill_evolution(session_id, opts \\ []) when is_integer(session_id) do
     project_root = Keyword.get(opts, :project_root, File.cwd!())
+    skill_name = Keyword.get(opts, :current_skill_name, "trace-evolved-skill")
 
-    with {:ok, packet} <- skill_evolution_packet(session_id, opts),
+    with :ok <- validate_skill_name(skill_name),
+         {:ok, packet} <- skill_evolution_packet(session_id, opts),
          {:ok, verdict} <- validate_skill_evolution(session_id, opts) do
       if verdict["accepted"] do
-        skill_name = Keyword.get(opts, :current_skill_name, "trace-evolved-skill")
         draft = packet["suggested_skill_document"]
         target_dir = Path.join([Path.expand(project_root), ".agents/skills", skill_name])
         target_path = Path.join(target_dir, "SKILL.md")

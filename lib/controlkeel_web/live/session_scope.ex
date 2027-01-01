@@ -111,8 +111,11 @@ defmodule ControlKeelWeb.SessionScope do
   `{:ok, session}` or `{:error, :not_found}` — callers must redirect with the
   generic "Session not found." flash so a revoked or deleted session stops
   receiving fresh data instead of polling indefinitely.
+
+  Pass a `role` above `"viewer"` for events that change something; a member
+  below it gets `{:error, :forbidden}`.
   """
-  def reauthorize(socket, session) do
+  def reauthorize(socket, session, role \\ "viewer") do
     current_user = socket.assigns[:current_user]
     org = socket.assigns[:nav_org]
     workspace = socket.assigns[:nav_workspace]
@@ -128,8 +131,9 @@ defmodule ControlKeelWeb.SessionScope do
         {:error, :not_found}
 
       true ->
-        case WorkspaceAccess.check_membership(workspace, current_user) do
+        case WorkspaceAccess.check_membership(workspace, current_user, role) do
           {:ok, _membership} -> {:ok, session}
+          {:error, :needs_admin} when role != "viewer" -> {:error, :forbidden}
           {:error, _reason} -> {:error, :not_found}
         end
     end

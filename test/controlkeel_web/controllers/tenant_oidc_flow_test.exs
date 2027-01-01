@@ -173,6 +173,23 @@ defmodule ControlKeelWeb.TenantOIDCFlowTest do
     refute get_session(conn, :current_user_id)
   end
 
+  test "an organization's provider can't open an account from another organization", %{
+    org: org,
+    other_org: other_org
+  } do
+    [%{user_id: owner_id}] = Accounts.list_memberships_for_org(org.id)
+    owner = Accounts.get_user(owner_id)
+
+    assert {:error, :other_organization} =
+             Accounts.find_or_create_org_user(owner.email, nil, other_org.id)
+
+    assert {:ok, %{id: ^owner_id}, false} =
+             Accounts.find_or_create_org_user(owner.email, nil, org.id)
+
+    assert {:ok, _user, true} =
+             Accounts.find_or_create_org_user("new-#{owner.email}", nil, org.id)
+  end
+
   defp restore_env(app, key, nil), do: Application.delete_env(app, key)
   defp restore_env(app, key, value), do: Application.put_env(app, key, value)
 end

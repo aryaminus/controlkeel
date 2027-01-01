@@ -90,4 +90,15 @@ defmodule ControlKeel.Authz.Scopes do
   end
 
   def matches?(_, _), do: false
+
+  @doc """
+  Returns true when a holder of `granted_scopes` may hand out every one of
+  `requested_scopes`: it holds each of them itself, or holds `admin`/`*`.
+  """
+  def covers?(granted_scopes, requested_scopes) do
+    granted = Enum.map(granted_scopes, &canonicalize/1)
+
+    Enum.any?(granted, &(&1 in ["*", "admin"])) or
+      Enum.all?(requested_scopes, &(canonicalize(&1) in granted))
+  end
 end

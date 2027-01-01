@@ -307,6 +307,35 @@ defmodule ControlKeel.Cloud.SyncTest do
       assert imported.session_id == session.id
     end
 
+    test "a push can't move a record or link it into another workspace" do
+      own = ControlKeel.MissionFixtures.session_fixture()
+      other = ControlKeel.MissionFixtures.session_fixture()
+      foreign = ControlKeel.MissionFixtures.finding_fixture(%{session: other})
+      finding = ControlKeel.MissionFixtures.finding_fixture(%{session: own})
+      later = DateTime.utc_now() |> DateTime.add(3600) |> DateTime.to_iso8601()
+      opts = [allowed_workspace_id: own.workspace_id, target_workspace_id: own.workspace_id]
+
+      push = fn changes ->
+        envelope = Sync.serialize_record({"finding", finding})
+
+        payload =
+          envelope["payload"] |> Map.put("updated_at", later) |> Map.merge(changes)
+
+        Sync.upsert_batch(
+          [%{envelope | "payload" => payload, "refs" => %{}}],
+          opts
+        )
+
+        ControlKeel.Repo.get!(ControlKeel.Mission.Finding, finding.id)
+      end
+
+      assert push.(%{"session_id" => other.id, "title" => "Moved"}).session_id == own.id
+
+      linked = push.(%{"extends_finding_id" => foreign.id, "title" => "Linked"})
+      assert linked.title == "Linked"
+      assert linked.extends_finding_id == nil
+    end
+
     test "serialized child records include portable session refs" do
       ws = workspace!("serialize-ref")
       session = session!(ws, "session ref")

@@ -323,5 +323,15 @@ defmodule ControlKeel.Learning.OutcomeTrackerTest do
 
     # The learned signal now reaches routing: policy provenance reflects it.
     assert learned.policy_source == "heuristic+learned"
+
+    # Another workspace doesn't learn from these outcomes.
+    other = session_fixture()
+
+    assert {:ok, %{policy_source: "heuristic"}} =
+             ControlKeel.Agent.Router.route("Build a Python service",
+               risk_tier: "low",
+               allowed_agents: ["opencode", "codex-cli"],
+               workspace_id: other.workspace_id
+             )
   end
 end

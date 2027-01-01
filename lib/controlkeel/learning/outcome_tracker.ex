@@ -174,7 +174,7 @@ defmodule ControlKeel.Learning.OutcomeTracker do
   def compute_router_weights(opts \\ []) do
     min_samples = Keyword.get(opts, :min_samples, 0)
 
-    case get_leaderboard(limit: 50) do
+    case get_leaderboard(limit: 50, workspace_id: Keyword.get(opts, :workspace_id)) do
       {:ok, scores} when is_list(scores) and length(scores) > 0 ->
         scores
         |> Enum.filter(fn s -> Map.get(s, :outcome_count, 0) >= min_samples end)

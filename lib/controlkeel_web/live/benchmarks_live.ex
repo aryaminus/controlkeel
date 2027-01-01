@@ -87,7 +87,8 @@ defmodule ControlKeelWeb.BenchmarksLive do
     %{"subject" => subject, "scenario_slug" => scenario_slug, "payload" => payload_json} =
       import_params
 
-    with {:ok, decoded} <- decode_import_payload(payload_json),
+    with {:ok, socket} <- require_admin(socket),
+         {:ok, decoded} <- decode_import_payload(payload_json),
          attrs = Map.put(decoded, "scenario_slug", scenario_slug),
          {:ok, updated_run} <- Benchmark.import_result(run.id, subject, attrs) do
       label = subject_label_by_id(socket.assigns.subjects_by_id, subject)
@@ -97,6 +98,9 @@ defmodule ControlKeelWeb.BenchmarksLive do
        |> assign_run_details(updated_run)
        |> put_flash(:info, "Imported #{label} result for #{scenario_slug}.")}
     else
+      {:error, %Phoenix.LiveView.Socket{} = socket} ->
+        {:noreply, socket}
+
       {:error, %Jason.DecodeError{} = error} ->
         {:noreply,
          put_flash(

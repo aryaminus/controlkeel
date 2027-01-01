@@ -290,6 +290,33 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
       assert %{"error" => %{"code" => -32001}} = json_response(conn, 403)
     end
 
+    test "refuses server paths, skill installs and clearing findings" do
+      token = hosted_token_for("mcp:access context:read finding:write skills:read")
+      root = Path.join(System.tmp_dir!(), "ck-hosted-#{System.unique_integer([:positive])}")
+
+      for {name, arguments} <- [
+            {"ck_skill_list", %{project_root: root}},
+            {"ck_skill_evolution", %{session_id: 1, project_root: root, install: true}},
+            {"ck_skill_evolution", %{session_id: 1, install: "true"}},
+            {"ck_finding", %{mode: "dismiss", status: "blocked"}},
+            {"ck_finding", %{decision: "allow", rule_id: "x"}}
+          ] do
+        conn =
+          build_conn()
+          |> put_req_header("authorization", "Bearer #{token}")
+          |> post("/mcp", %{
+            jsonrpc: "2.0",
+            id: 6,
+            method: "tools/call",
+            params: %{name: name, arguments: arguments}
+          })
+
+        assert %{"error" => %{"code" => -32001}} = json_response(conn, 403)
+      end
+
+      refute File.exists?(root)
+    end
+
     test "calls a hosted MCP tool with a valid scoped token", %{conn: conn} do
       token = hosted_token_for("mcp:access validate:run")
 

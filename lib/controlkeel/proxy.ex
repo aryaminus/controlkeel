@@ -62,8 +62,14 @@ defmodule ControlKeel.Proxy do
 
   def redacted_url(%Session{}, provider, suffix)
       when provider in [:openai, :anthropic, :gemini] and is_binary(suffix) do
-    base_url() <> "/proxy/#{provider}/[REDACTED]" <> suffix
+    base_url() <> redacted_path(provider, suffix)
   end
+
+  @doc """
+  The proxy path to store or show. The real path holds the session's token, which
+  is all a caller needs to use the proxy.
+  """
+  def redacted_path(provider, suffix), do: "/proxy/#{provider}/[REDACTED]" <> suffix
 
   def redacted_realtime_url(%Session{} = session, provider, suffix) do
     session

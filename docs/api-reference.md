@@ -38,6 +38,13 @@ Provider and skill management, repository reviews, project bootstrap, and
 task/session runner endpoints operate on server files and are available only in
 local mode.
 
+A service account needs the matching scope for every read, including lists:
+`sessions:read` (sessions, context, improvement), `findings:read`, `proofs:read`
+(proofs and benchmark results), `budget:read`, and `memory:read`. Starting or
+importing a benchmark run needs `tasks:execute`, and validating against a session
+needs `validate:run`. A service account can only create or rotate accounts whose
+scopes it holds itself, and cannot skip the budget check when claiming a task.
+
 - Sessions and tasks: `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/run`, `POST /api/v1/sessions/:session_id/tasks`
 - Reviews: `POST /api/v1/reviews`, `GET /api/v1/reviews/:id`, `POST /api/v1/reviews/:id/respond`, `POST /api/v1/review/diff`, `POST /api/v1/review/pr`
 - Governance: `POST /api/v1/validate`, `GET /api/v1/findings`, `POST /api/v1/findings`, `POST /api/v1/findings/:id/action`, `POST /api/v1/release/readiness`, `POST /api/v1/governance/install/github`

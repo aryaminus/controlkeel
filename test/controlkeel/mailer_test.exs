@@ -63,13 +63,26 @@ defmodule ControlKeel.MailerTest do
   end
 
   describe "adapter switching" do
-    test ":log mode returns :ok without touching the inbox" do
+    test ":log mode records the invitation without its token" do
       previous = Application.get_env(:controlkeel, :mailer_adapter)
+      level = Logger.level()
       Application.put_env(:controlkeel, :mailer_adapter, :log)
-      on_exit(fn -> Application.put_env(:controlkeel, :mailer_adapter, previous) end)
+      Logger.configure(level: :info)
+
+      on_exit(fn ->
+        Application.put_env(:controlkeel, :mailer_adapter, previous)
+        Logger.configure(level: level)
+      end)
 
       TestInbox.clear()
-      assert :ok = Mailer.deliver_invitation(%{email: "log@x"}, "tok")
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok = Mailer.deliver_invitation(%{email: "log@x"}, "example-invite")
+        end)
+
+      assert log =~ "log@x"
+      refute log =~ "example-invite"
       assert TestInbox.all() == []
     end
 

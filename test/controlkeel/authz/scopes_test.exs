@@ -7,6 +7,14 @@ defmodule ControlKeel.Authz.ScopesTest do
   alias ControlKeel.Platform
   alias ControlKeel.Platform.ServiceAccount
 
+  test "covers?/2 needs every requested scope, and never lets a wildcard slip through" do
+    assert Scopes.covers?(["finding:write", "sessions:read"], ["findings:write"])
+    assert Scopes.covers?(["admin"], ["*"])
+    refute Scopes.covers?(["sessions:read"], ["sessions:read", "findings:write"])
+    refute Scopes.covers?(["service_accounts:write"], ["admin"])
+    refute Scopes.covers?(["service_accounts:write"], ["*"])
+  end
+
   test "validates canonical scopes and supported singular aliases" do
     assert Scopes.valid?("findings:write")
     assert Scopes.valid?("finding:write")

@@ -4,8 +4,9 @@ defmodule ControlKeel.Mailer do
 
   Currently supports two adapters:
 
-    * `:log`  — write a single-line JSON entry via Logger. Default in dev/prod
-      until P4 ships an SMTP / SaaS-provider adapter.
+    * `:log`  — write a single-line JSON entry via Logger, without the token or
+      link, since anyone holding them can accept the invitation. Default in
+      dev/prod until P4 ships an SMTP / SaaS-provider adapter.
     * `:test` — push the payload to `ControlKeel.Mailer.TestInbox` (an Agent)
       so tests can assert deliveries.
 
@@ -65,7 +66,7 @@ defmodule ControlKeel.Mailer do
   defp deliver(:test, kind, payload), do: TestInbox.put(kind, payload)
 
   defp deliver(:log, kind, payload) do
-    Logger.info("[mailer] #{kind} #{Jason.encode!(payload)}")
+    Logger.info("[mailer] #{kind} #{payload |> Map.drop([:token, :url]) |> Jason.encode!()}")
     :ok
   end
 

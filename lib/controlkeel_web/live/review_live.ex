@@ -50,8 +50,9 @@ defmodule ControlKeelWeb.ReviewLive do
         {:noreply, put_flash(socket, :error, "Review not found.")}
 
       review ->
-        case SessionScope.reauthorize(socket, socket.assigns.session) do
+        case SessionScope.reauthorize(socket, socket.assigns.session, "member") do
           {:ok, _session} -> respond_to_review(socket, review, params)
+          {:error, :forbidden} -> {:noreply, put_flash(socket, :error, "Member role required.")}
           {:error, :not_found} -> {:noreply, SessionScope.session_not_found(socket)}
         end
     end

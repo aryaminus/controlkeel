@@ -189,7 +189,11 @@ defmodule ControlKeel.Cloud.Sync do
        ) do
     schema = kind_to_schema(kind)
     refs = Map.get(envelope, "refs", %{})
-    payload = translate_portable_refs(payload, refs, opts)
+
+    payload =
+      payload
+      |> translate_portable_refs(refs, opts)
+      |> drop_foreign_links(Keyword.get(opts, :allowed_workspace_id))
 
     cond do
       is_nil(schema) ->
@@ -218,7 +222,9 @@ defmodule ControlKeel.Cloud.Sync do
         end
 
       existing ->
-        if record_in_workspace?(existing, allowed_workspace_id) do
+        # The payload is checked too, or an update could move the record elsewhere.
+        if record_in_workspace?(existing, allowed_workspace_id) and
+             update_in_workspace?(payload, allowed_workspace_id) do
           if editable?(kind) do
             update_editable(existing, payload)
           else
@@ -228,6 +234,56 @@ defmodule ControlKeel.Cloud.Sync do
           %{action: :skip, reason: :workspace_scope_mismatch, external_id: ext_id}
         end
     end
+  end
+
+  # Numeric ids come from the sender's database. On a shared server they can match
+  # another customer's rows, so links are kept only inside the sender's workspace,
+  # and links to users and organizations are never taken from a sender.
+  @record_links %{
+    "task_id" => ControlKeel.Mission.Task,
+    "review_id" => ControlKeel.Mission.Review,
+    "previous_review_id" => ControlKeel.Mission.Review,
+    "finding_id" => ControlKeel.Mission.Finding,
+    "extends_finding_id" => ControlKeel.Mission.Finding,
+    "contradicts_finding_id" => ControlKeel.Mission.Finding
+  }
+  @account_links ~w(assigned_user_id assigned_by_user_id decided_by_user_id maintainer_id shared_org_id)
+
+  defp drop_foreign_links(payload, allowed_workspace_id)
+       when is_map(payload) and is_integer(allowed_workspace_id) do
+    payload
+    |> Map.drop(@account_links)
+    |> Map.new(fn {key, value} ->
+      case @record_links do
+        %{^key => schema} when not is_nil(value) ->
+          {key, if(linked_in_workspace?(schema, value, allowed_workspace_id), do: value)}
+
+        _ ->
+          {key, value}
+      end
+    end)
+  end
+
+  defp drop_foreign_links(payload, _allowed_workspace_id), do: payload
+
+  defp linked_in_workspace?(schema, id, allowed_workspace_id) when is_integer(id) do
+    case Repo.get(schema, id) do
+      nil -> false
+      record -> record_in_workspace?(record, allowed_workspace_id)
+    end
+  end
+
+  defp linked_in_workspace?(_schema, _id, _allowed_workspace_id), do: false
+
+  defp update_in_workspace?(_payload, nil), do: true
+
+  defp update_in_workspace?(payload, allowed_workspace_id) do
+    workspace_id = payload_workspace_id(payload)
+    session_id = payload_session_id(payload)
+
+    (is_nil(workspace_id) or workspace_id == allowed_workspace_id) and
+      (is_nil(session_id) or
+         linked_in_workspace?(ControlKeel.Mission.Session, session_id, allowed_workspace_id))
   end
 
   defp record_in_workspace?(_record, nil), do: true

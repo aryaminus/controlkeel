@@ -29,7 +29,7 @@ defmodule ControlKeel.Mission.Session do
     field :budget_cents, :integer, default: 0
     field :daily_budget_cents, :integer, default: 0
     field :spent_cents, :integer, default: 0
-    field :proxy_token, :string
+    field :proxy_token, :string, redact: true
     field :execution_brief, :map, default: %{}
     field :metadata, :map, default: %{}
     field :synced_at, :utc_datetime

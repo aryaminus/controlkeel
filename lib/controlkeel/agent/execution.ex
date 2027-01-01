@@ -13,6 +13,7 @@ defmodule ControlKeel.Agent.Execution do
   alias ControlKeel.Platform
   alias ControlKeel.Project.Root
   alias ControlKeel.Project.Binding
+  alias ControlKeel.Runtime.PrivateFile
   alias ControlKeel.Mcp.ProtocolAccess
   alias ControlKeel.Governance.SecurityWorkflow
   alias ControlKeel.Mission.SessionTranscript
@@ -1061,10 +1062,11 @@ defmodule ControlKeel.Agent.Execution do
         "a2a_resource" => "/a2a"
       }
 
-    File.write!(
-      Path.join(package_root, "credentials.json"),
-      Jason.encode!(credentials, pretty: true) <> "\n"
-    )
+    :ok =
+      PrivateFile.write(
+        Path.join(package_root, "credentials.json"),
+        Jason.encode!(credentials, pretty: true) <> "\n"
+      )
   end
 
   defp copy_tree_contents(source_root, destination_root) do

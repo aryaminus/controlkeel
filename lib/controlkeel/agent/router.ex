@@ -217,6 +217,8 @@ defmodule ControlKeel.Agent.Router do
   - `:task_type` — hint for the router (`:ui`, `:backend`, `:refactor`, `:test`, `:deploy`, `:review`, `:spec`)
   - `:budget_remaining_cents` — remaining session budget; routes away from expensive agents if low
   - `:allowed_agents` — list of agent ids to restrict routing to
+  - `:workspace_id` — learn from this workspace's outcomes. A shared server uses
+    no outcomes without it, since they would come from other customers.
   """
   def route(task_title, opts \\ []) do
     risk_tier = Keyword.get(opts, :risk_tier, "medium")
@@ -224,7 +226,6 @@ defmodule ControlKeel.Agent.Router do
     budget_remaining = Keyword.get(opts, :budget_remaining_cents)
     agents = routable_agents()
     allowed = Keyword.get(opts, :allowed_agents, Map.keys(agents))
-    domain_pack = Keyword.get(opts, :domain_pack, "software")
     token_overhead_k = Keyword.get(opts, :token_overhead_k)
 
     candidates =
@@ -241,7 +242,9 @@ defmodule ControlKeel.Agent.Router do
          "No agent satisfies the security tier (#{risk_tier}) and task type (#{task_type}) constraints. Lower the risk tier or allow a critical-tier agent such as OpenCode for high-sensitivity tasks."}
 
       ranked ->
-        scored = rank_candidates(ranked, task_type, risk_tier, budget_remaining, domain_pack)
+        scored =
+          rank_candidates(ranked, task_type, risk_tier, budget_remaining, opts[:workspace_id])
+
         [best | rest] = scored
         {best_id, best_agent} = {best.id, best.agent}
         rationale = build_rationale(best_id, best_agent, task_type, risk_tier)
@@ -382,9 +385,9 @@ defmodule ControlKeel.Agent.Router do
   @learning_influence 0.15
   @min_router_outcome_samples 5
 
-  defp rank_candidates(candidates, task_type, risk_tier, budget_remaining, _domain_pack) do
+  defp rank_candidates(candidates, task_type, risk_tier, budget_remaining, workspace_id) do
     budget_tier = budget_tier(budget_remaining)
-    learned = learned_router_weights()
+    learned = learned_router_weights(workspace_id)
     learned? = map_size(learned) > 0
 
     candidates
@@ -407,11 +410,15 @@ defmodule ControlKeel.Agent.Router do
   # routing), gated by a minimum sample size via OutcomeTracker. Resilient by design: any
   # failure or absence of data yields no learned input, so routing degrades to pure
   # heuristic rather than erroring.
-  defp learned_router_weights do
-    case ControlKeel.Learning.OutcomeTracker.compute_router_weights(
-           min_samples: @min_router_outcome_samples
-         ) do
-      {:ok, weights} when is_map(weights) -> weights
+  defp learned_router_weights(workspace_id) do
+    with true <- is_integer(workspace_id) or ControlKeel.Runtime.local?(),
+         {:ok, weights} when is_map(weights) <-
+           ControlKeel.Learning.OutcomeTracker.compute_router_weights(
+             min_samples: @min_router_outcome_samples,
+             workspace_id: workspace_id
+           ) do
+      weights
+    else
       _ -> %{}
     end
   rescue
