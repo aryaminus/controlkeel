@@ -88,10 +88,11 @@ import sys
 
 reader, writer = os.pipe()
 os.close(reader)
-try:
-    subprocess.run([sys.argv[1], "skills", "list"], stdout=writer, stderr=subprocess.DEVNULL, timeout=60)
-except subprocess.TimeoutExpired:
-    sys.exit("the command hangs when its output is closed")
+for args in (["skills", "list"], ["not-a-command"]):
+    try:
+        subprocess.run([sys.argv[1], *args], stdout=writer, stderr=subprocess.DEVNULL, timeout=60)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"{args} hangs when its output is closed")
 print("closed output smoke ok")
 PY
 
