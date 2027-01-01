@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.4 — 2027-01-01
+
+### What's changed
+
+- fix(hooks): ask when a command check runs out of time (#431)
+
 ## v0.5.3 — 2027-01-01
 
 ### What's changed
