@@ -2309,7 +2309,20 @@ defmodule ControlKeel.Skills.Exporter do
       fi
 
       if command -v perl >/dev/null 2>&1; then
-        perl -e 'alarm shift; exec @ARGV' "$seconds" "$bin" "$@"
+        # The npm command starts the real one as a child that holds our output
+        # open, so a timeout has to stop the whole group.
+        perl -e '
+          my $seconds = shift;
+          my $pid = fork;
+          exit 127 unless defined $pid;
+          if (!$pid) { setpgrp; exec { $ARGV[0] } @ARGV; exit 127 }
+          my $stop = sub { kill "KILL", -$pid; kill "KILL", $pid; exit shift };
+          $SIG{ALRM} = sub { $stop->(142) };
+          $SIG{$_} = sub { $stop->(143) } for qw(TERM INT HUP);
+          alarm $seconds;
+          waitpid $pid, 0;
+          exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+        ' "$seconds" "$bin" "$@"
       elif command -v timeout >/dev/null 2>&1; then
         timeout "$seconds" "$bin" "$@"
       else

@@ -4,6 +4,7 @@ defmodule ControlKeel.Migrations.RedactProxyTokensTest do
   import ControlKeel.MissionFixtures
 
   alias ControlKeel.Mission.Invocation
+  alias ControlKeel.Repo.Migrations.RedactProxyTokensInInvocations
 
   Code.require_file(
     "../../../priv/repo/migrations/20270101060000_redact_proxy_tokens_in_invocations.exs",
@@ -26,19 +27,11 @@ defmodule ControlKeel.Migrations.RedactProxyTokensTest do
           provider: "openai",
           model: "m",
           decision: "allow",
-          metadata: %{"route" => route, "note" => "it's \"kept\""}
+          metadata: %{"route" => route, "note" => ~s(see "/proxy/openai/example/v1")}
         }).id
       end
 
-    version = 20_270_101_060_000
-    Repo.query!("DELETE FROM schema_migrations WHERE version = #{version}")
-
-    Ecto.Migrator.up(
-      Repo.Local,
-      version,
-      ControlKeel.Repo.Migrations.RedactProxyTokensInInvocations,
-      log: false
-    )
+    RedactProxyTokensInInvocations.redact(Repo.active())
 
     assert Enum.map(ids, &Repo.get!(Invocation, &1).metadata["route"]) == [
              "/proxy/openai/[REDACTED]/v1/responses",
@@ -46,6 +39,6 @@ defmodule ControlKeel.Migrations.RedactProxyTokensTest do
              "/api/other"
            ]
 
-    assert Repo.get!(Invocation, hd(ids)).metadata["note"] == "it's \"kept\""
+    assert Repo.get!(Invocation, hd(ids)).metadata["note"] == ~s(see "/proxy/openai/example/v1")
   end
 end

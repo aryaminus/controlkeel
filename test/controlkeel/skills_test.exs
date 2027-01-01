@@ -1990,7 +1990,8 @@ defmodule ControlKeel.SkillsTest do
       tmp_dir: tmp_dir
     } do
       slow = Path.join(tmp_dir, "slow-controlkeel")
-      File.write!(slow, "#!/bin/sh\nexec sleep 20\n")
+      # Like the npm launcher: the real command is a child that keeps stdout open.
+      File.write!(slow, "#!/bin/sh\nsleep 20 &\nwait\n")
       File.chmod!(slow, 0o755)
 
       run = fn format, mode ->
@@ -2012,8 +2013,12 @@ defmodule ControlKeel.SkillsTest do
         Jason.decode!(out)
       end
 
+      started = System.monotonic_time(:second)
+
       assert %{"hookSpecificOutput" => %{"permissionDecision" => "ask"}} =
                run.(:claude_code, "default")
+
+      assert System.monotonic_time(:second) - started < 10
 
       # Said for every unchecked command, not once per session.
       for _ <- 1..2 do
