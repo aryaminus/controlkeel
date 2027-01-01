@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.64 — 2027-01-01
+
+### What's changed
+
+- Merge commit from fork
+
 ## v0.4.63 — 2026-12-31
 
 ### What's changed
