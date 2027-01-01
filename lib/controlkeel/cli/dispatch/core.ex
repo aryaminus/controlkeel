@@ -35,6 +35,14 @@ defmodule ControlKeel.CLI.Dispatch.Core do
     end
   end
 
+  def run_command(%{command: :agent_commands, options: options}, _project_root) do
+    with {:ok, format} <- effective_cli_format(options) do
+      payload = ControlKeel.CLI.Capabilities.agent_commands_payload()
+
+      render_format(format, payload, &ControlKeel.CLI.Capabilities.agent_commands_lines/1)
+    end
+  end
+
   def run_command(%{command: :doctor, options: options}, project_root) do
     with {:ok, format} <- effective_cli_format(options) do
       root = resolve_project_root(options, project_root)
@@ -94,40 +102,46 @@ defmodule ControlKeel.CLI.Dispatch.Core do
 
     case result do
       {:ok, binding, :created} ->
+        payload = init_payload(binding, project_root, "created")
+
         base_lines = [
           "Initialized ControlKeel for #{binding["project_root"]}",
           "Project binding: #{Binding.path(project_root)}",
           "MCP wrapper: #{Binding.mcp_wrapper_path(project_root)}"
         ]
 
-        attach_lines =
+        {attached?, attach_lines} =
           if no_attach do
-            ["To attach to Claude Code: controlkeel attach claude-code"]
+            {false, ["To attach to Claude Code: controlkeel attach claude-code"]}
           else
             case auto_attach_claude_code(project_root) do
               {:ok, _result} ->
-                [
-                  "Attached ControlKeel to Claude Code.",
-                  "Verified with `claude mcp get controlkeel`."
-                ]
+                {true,
+                 [
+                   "Attached ControlKeel to Claude Code.",
+                   "Verified with `claude mcp get controlkeel`."
+                 ]}
 
               {:skip, reason} ->
-                ["To attach to Claude Code: controlkeel attach claude-code  (#{reason})"]
+                {false, ["To attach to Claude Code: controlkeel attach claude-code  (#{reason})"]}
 
               {:error, _reason} ->
-                ["To attach to Claude Code: controlkeel attach claude-code"]
+                {false, ["To attach to Claude Code: controlkeel attach claude-code"]}
             end
           end
 
-        {:ok, base_lines ++ attach_lines}
+        reply(
+          options,
+          Map.put(payload, "attached_claude_code", attached?),
+          base_lines ++ attach_lines
+        )
 
       {:ok, binding, :existing} ->
-        {:ok,
-         [
-           "ControlKeel is already initialized for session ##{binding["session_id"]}.",
-           "Project binding: #{Binding.path(project_root)}",
-           "MCP wrapper: #{Binding.mcp_wrapper_path(project_root)}"
-         ]}
+        reply(options, init_payload(binding, project_root, "existing"), [
+          "ControlKeel is already initialized for session ##{binding["session_id"]}.",
+          "Project binding: #{Binding.path(project_root)}",
+          "MCP wrapper: #{Binding.mcp_wrapper_path(project_root)}"
+        ])
 
       {:error, reason} ->
         {:error, "Failed to initialize ControlKeel: #{Cloud.error_message(reason)}"}
@@ -142,21 +156,35 @@ defmodule ControlKeel.CLI.Dispatch.Core do
          {:ok, _binding, session, mode} <- ensure_local_project(root, overrides) do
       snapshot = SetupAdvisor.snapshot(root)
 
-      {:ok,
-       [
-         "ControlKeel setup",
-         "Project root: #{snapshot["project_root"]}",
-         "Session: #{session.title} (##{session.id})",
-         "Binding mode: #{mode}",
-         SetupAdvisor.detected_hosts_line(snapshot),
-         SetupAdvisor.attached_agents_line(snapshot),
-         "Provider source: #{snapshot["provider_status"]["selected_source"]}.",
-         "Provider: #{snapshot["provider_status"]["selected_provider"]}.",
-         "Core loop: #{SetupAdvisor.core_loop()}",
-         "Recommended next steps:"
-       ] ++
-         Enum.map(SetupAdvisor.recommended_attach_lines(snapshot), &"  - #{&1}") ++
-         maybe_line(SetupAdvisor.service_account_hint(snapshot), "  - ")}
+      payload = %{
+        "project_root" => snapshot["project_root"],
+        "session_id" => session.id,
+        "session_title" => session.title,
+        "binding_mode" => mode,
+        "detected_hosts" => Enum.map(snapshot["detected_hosts"], & &1.id),
+        "provider_source" => snapshot["provider_status"]["selected_source"],
+        "provider" => snapshot["provider_status"]["selected_provider"],
+        "next_steps" => SetupAdvisor.recommended_attach_lines(snapshot)
+      }
+
+      reply(
+        options,
+        payload,
+        [
+          "ControlKeel setup",
+          "Project root: #{snapshot["project_root"]}",
+          "Session: #{session.title} (##{session.id})",
+          "Binding mode: #{mode}",
+          SetupAdvisor.detected_hosts_line(snapshot),
+          SetupAdvisor.attached_agents_line(snapshot),
+          "Provider source: #{snapshot["provider_status"]["selected_source"]}.",
+          "Provider: #{snapshot["provider_status"]["selected_provider"]}.",
+          "Core loop: #{SetupAdvisor.core_loop()}",
+          "Recommended next steps:"
+        ] ++
+          Enum.map(SetupAdvisor.recommended_attach_lines(snapshot), &"  - #{&1}") ++
+          maybe_line(SetupAdvisor.service_account_hint(snapshot), "  - ")
+      )
     else
       {:error, reason} ->
         {:error, "Failed to set up ControlKeel: #{inspect(reason)}"}
@@ -291,13 +319,24 @@ defmodule ControlKeel.CLI.Dispatch.Core do
 
     case Local.load_or_bootstrap(root, overrides, ephemeral_ok: options[:ephemeral_ok] != false) do
       {:ok, binding, session, mode} ->
-        {:ok,
-         [
-           "Bootstrapped ControlKeel for #{binding["project_root"]}",
-           "Session: #{session.title} (##{session.id})",
-           "Binding mode: #{mode}",
-           "Binding path: #{Binding.bootstrap_summary(root)["binding_path"]}"
-         ] ++ bootstrap_lines(root)}
+        payload = %{
+          "project_root" => binding["project_root"],
+          "session_id" => session.id,
+          "session_title" => session.title,
+          "binding_mode" => mode,
+          "binding_path" => Binding.bootstrap_summary(root)["binding_path"]
+        }
+
+        reply(
+          options,
+          payload,
+          [
+            "Bootstrapped ControlKeel for #{binding["project_root"]}",
+            "Session: #{session.title} (##{session.id})",
+            "Binding mode: #{mode}",
+            "Binding path: #{Binding.bootstrap_summary(root)["binding_path"]}"
+          ] ++ bootstrap_lines(root)
+        )
 
       {:error, reason} ->
         {:error, "Failed to bootstrap ControlKeel: #{inspect(reason)}"}
@@ -322,6 +361,16 @@ defmodule ControlKeel.CLI.Dispatch.Core do
           {:error, "Failed to load local project: #{inspect(reason)}"}
       end
     end
+  end
+
+  defp init_payload(binding, project_root, outcome) do
+    %{
+      "outcome" => outcome,
+      "project_root" => binding["project_root"],
+      "session_id" => binding["session_id"],
+      "binding_path" => Binding.path(project_root),
+      "mcp_wrapper_path" => Binding.mcp_wrapper_path(project_root)
+    }
   end
 
   defp maybe_warn_local_org_workspace_flags(attrs) do

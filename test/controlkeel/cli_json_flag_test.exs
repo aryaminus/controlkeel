@@ -50,10 +50,6 @@ defmodule ControlKeel.CLI.JsonFlagTest do
       assert_json_parsed!(["proofs", "--json"], :proofs)
     end
 
-    test "mcp --json" do
-      assert_json_parsed!(["mcp", "--json"], :mcp)
-    end
-
     test "memory search --json" do
       assert_json_parsed!(["memory", "search", "test", "--json"], :memory_search)
     end
@@ -204,10 +200,6 @@ defmodule ControlKeel.CLI.JsonFlagTest do
 
     test "setup --json" do
       assert_json_parsed!(["setup", "--json"], :setup)
-    end
-
-    test "watch --json" do
-      assert_json_parsed!(["watch", "--json"], :watch)
     end
 
     test "audit-log --json" do
@@ -391,6 +383,15 @@ defmodule ControlKeel.CLI.JsonFlagTest do
     end
   end
 
+  describe "long-running and interactive commands" do
+    test "reject --json" do
+      for argv <- [["mcp"], ["watch"], ["worker", "start"], ["login"]] do
+        assert {:error, message} = CLI.parse(argv ++ ["--json"])
+        assert message =~ "Unknown option(s): --json"
+      end
+    end
+  end
+
   describe "--json is parsed into options correctly" do
     test "json boolean is true when --json is passed" do
       {:ok, parsed} = CLI.parse(["doctor", "--json"])
@@ -416,5 +417,14 @@ defmodule ControlKeel.CLI.JsonFlagTest do
       assert parsed.args == ["99", "failure"]
       assert Keyword.get(parsed.options, :json) == true
     end
+  end
+
+  test "login reads its server from the parsed flags" do
+    {:ok, parsed} = CLI.parse(["login", "--server", "http://127.0.0.1:1"])
+
+    assert {:error, message} =
+             ControlKeel.CLI.Dispatch.Login.run_command(parsed, System.tmp_dir!())
+
+    assert inspect(message) =~ "device_authorization_failed"
   end
 end

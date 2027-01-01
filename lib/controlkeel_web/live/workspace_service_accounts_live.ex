@@ -19,6 +19,8 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
   alias ControlKeel.Platform.ServiceAccount
   alias ControlKeelWeb.WorkspaceScope
 
+  @empty_form %{"name" => "", "scopes" => "", "expires_in_days" => ""}
+
   @impl true
   def mount(params, _session, socket) do
     case WorkspaceScope.assign_scope(socket, params, "Service accounts", "admin") do
@@ -31,7 +33,7 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
          |> assign(:accounts, Platform.list_service_accounts(workspace.id))
          |> assign(:new_token, nil)
          |> assign(:new_token_for, nil)
-         |> assign(:create_form, to_form(%{"name" => "", "scopes" => ""}, as: :sa))
+         |> assign(:create_form, to_form(@empty_form, as: :sa))
          |> assign(:create_error, nil)}
 
       {:error, socket} ->
@@ -40,7 +42,11 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
   end
 
   @impl true
-  def handle_event("create", %{"sa" => %{"name" => name, "scopes" => raw_scopes}}, socket) do
+  def handle_event(
+        "create",
+        %{"sa" => %{"name" => name, "scopes" => raw_scopes} = params},
+        socket
+      ) do
     name = name |> to_string() |> String.trim()
     scopes = parse_scopes(raw_scopes)
 
@@ -51,7 +57,8 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
              socket.assigns.workspace.id,
              %{
                "name" => name,
-               "scopes" => scopes
+               "scopes" => scopes,
+               "expires_in_days" => blank_to_nil(params["expires_in_days"])
              },
              actor: nhi_actor(socket),
              created_by_user_id: created_by_user_id(socket)
@@ -62,7 +69,7 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
            |> assign(:accounts, Platform.list_service_accounts(socket.assigns.workspace.id))
            |> assign(:new_token, token)
            |> assign(:new_token_for, sa.name)
-           |> assign(:create_form, to_form(%{"name" => "", "scopes" => ""}, as: :sa))
+           |> assign(:create_form, to_form(@empty_form, as: :sa))
            |> assign(:create_error, nil)
            |> put_flash(:info, "Created service account #{sa.name}.")}
 
@@ -102,7 +109,7 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
        |> assign(:accounts, Platform.list_service_accounts(socket.assigns.workspace.id))
        |> assign(:new_token, token)
        |> assign(:new_token_for, sa.name)
-       |> put_flash(:info, "Rotated token for #{sa.name}.")}
+       |> put_flash(:info, "Rotated token for #{sa.name}. " <> old_token_note(sa))}
     else
       {:error, :expired} ->
         {:noreply,
@@ -168,7 +175,12 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
 
       <div class="border bg-card rounded-3xl backdrop-blur-[18px] shadow-[0_24px_80px_rgba(0,0,0,0.22)] p-6 mt-6">
         <h2>Create service account</h2>
-        <.form for={@create_form} phx-submit="create" class="flex flex-col gap-3">
+        <.form
+          for={@create_form}
+          id="create-service-account"
+          phx-submit="create"
+          class="flex flex-col gap-3"
+        >
           <.input field={@create_form[:name]} type="text" label="Name" required />
           <div>
             <.input
@@ -179,6 +191,17 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
             />
             <p class="mt-1 text-xs text-muted-foreground">
               Use <code>admin</code> for full access, or scope strings like <code>mcp:access</code>.
+            </p>
+          </div>
+          <div>
+            <.input
+              field={@create_form[:expires_in_days]}
+              type="number"
+              label="Expires after (days)"
+              min="1"
+            />
+            <p class="mt-1 text-xs text-muted-foreground">
+              Leave empty for the default lifetime set by your server, or no expiry if it sets none.
             </p>
           </div>
           <%= if @create_error do %>
@@ -219,6 +242,13 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
                       </span>
                     <% else %>
                       {sa.status}
+                      <span
+                        :if={sa.status == "active" and ServiceAccount.dormant?(sa)}
+                        data-sa-dormant
+                        class="inline-flex items-center rounded-full bg-warning/10 px-2.5 py-0.5 text-xs font-medium text-warning ring-1 ring-inset ring-warning/20"
+                      >
+                        unused for {ServiceAccount.dormant_days()}+ days
+                      </span>
                     <% end %>
                   </td>
                   <td>{format_datetime(sa.expires_at, "never")}</td>
@@ -266,6 +296,16 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
   end
 
   defp parse_scopes(_), do: []
+
+  defp blank_to_nil(value) when is_binary(value),
+    do: if(String.trim(value) == "", do: nil, else: value)
+
+  defp blank_to_nil(value), do: value
+
+  defp old_token_note(%{previous_token_expires_at: nil}), do: "The old token no longer works."
+
+  defp old_token_note(%{previous_token_expires_at: at}),
+    do: "The old token works until #{format_datetime(at)}."
 
   # Credential lifecycle is exactly what a customer audits, so these mutations go
   # through the NHI-audited wrappers (provision/revoke/rotate_agent_identity) rather

@@ -47,39 +47,57 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
             {:ok, package, raw_token} ->
               dispatch? = options[:dispatch] == true
 
-              {final_package, dispatch_lines} =
+              {final_package, dispatch, dispatch_lines} =
                 if dispatch? do
                   case RuntimeContext.dispatch_package(package, raw_token) do
                     {:ok, dispatched} ->
                       meta = get_in(dispatched.payload, ["dispatch_metadata"]) || %{}
 
-                      {dispatched,
+                      {dispatched, Map.take(meta, ["mode", "note"]),
                        [
                          "Dispatched via: #{Map.get(meta, "mode", "(unknown)")}",
                          "Dispatch note: #{Map.get(meta, "note", "")}"
                        ]}
 
                     {:error, reason} ->
-                      {package, ["Dispatch failed: #{inspect(reason)}"]}
+                      {package, %{"error" => inspect(reason)},
+                       ["Dispatch failed: #{inspect(reason)}"]}
                   end
                 else
-                  {package, []}
+                  {package, nil, []}
                 end
 
-              {:ok,
-               [
-                 "Cloud run package created",
-                 "Package: #{final_package.external_id}",
-                 "Task: #{task.id} — #{task.title}",
-                 "Runtime: #{final_package.runtime_target}",
-                 "Budget allocated (cents): #{final_package.budget_cents_allocated}",
-                 "Scopes: #{final_package.scopes || "(none)"}",
-                 "Repo: #{final_package.repo_url || "(none)"}",
-                 "Branch: #{final_package.branch || "(none)"}",
-                 "Commit: #{final_package.commit_sha || "(none)"}",
-                 "Callback token (deliver out of band): #{raw_token}",
-                 "Status: #{final_package.status}"
-               ] ++ dispatch_lines}
+              payload = %{
+                "package_id" => final_package.external_id,
+                "task_id" => task.id,
+                "runtime" => final_package.runtime_target,
+                "budget_cents_allocated" => final_package.budget_cents_allocated,
+                "scopes" => final_package.scopes,
+                "repo_url" => final_package.repo_url,
+                "branch" => final_package.branch,
+                "commit_sha" => final_package.commit_sha,
+                "callback_token" => raw_token,
+                "status" => final_package.status,
+                "dispatch" => dispatch
+              }
+
+              reply(
+                options,
+                payload,
+                [
+                  "Cloud run package created",
+                  "Package: #{final_package.external_id}",
+                  "Task: #{task.id} — #{task.title}",
+                  "Runtime: #{final_package.runtime_target}",
+                  "Budget allocated (cents): #{final_package.budget_cents_allocated}",
+                  "Scopes: #{final_package.scopes || "(none)"}",
+                  "Repo: #{final_package.repo_url || "(none)"}",
+                  "Branch: #{final_package.branch || "(none)"}",
+                  "Commit: #{final_package.commit_sha || "(none)"}",
+                  "Callback token (deliver out of band): #{raw_token}",
+                  "Status: #{final_package.status}"
+                ] ++ dispatch_lines
+              )
 
             {:error, :unauthorized} ->
               {:error,
@@ -137,11 +155,12 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
     end
   end
 
-  def run_command(%{command: :task_complete, args: [task_id]}, project_root) do
+  def run_command(%{command: :task_complete, args: [task_id], options: options}, project_root) do
     with {:ok, task} <- task_in_current_session(project_root, task_id),
          {:ok, updated_task} <- Mission.complete_task(task) do
-      {:ok,
-       ["Completed task ##{updated_task.id}: #{updated_task.title} (#{updated_task.status})"]}
+      reply(options, Map.take(updated_task, [:id, :title, :status]), [
+        "Completed task ##{updated_task.id}: #{updated_task.title} (#{updated_task.status})"
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -168,50 +187,15 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
     end
   end
 
-  def run_command(%{command: :proof_verify, args: [target]}, _project_root) do
-    result =
-      case Integer.parse(target) do
-        {id, ""} ->
-          case Mission.get_proof_bundle(id) do
-            nil ->
-              case Mission.latest_proof_bundle_for_task(id) do
-                nil -> {:error, :not_found}
-                proof -> Mission.verify_proof_bundle(proof)
-              end
-
-            proof ->
-              Mission.verify_proof_bundle(proof)
-          end
-
-        _ ->
-          {:error, :invalid_id}
-      end
-
-    case result do
-      {:ok, :verified, meta} ->
-        {:ok, ["Proof verified: #{inspect(meta)}"]}
-
-      {:error, :bundle_hash_mismatch} ->
-        {:error, "Proof bundle hash mismatch (detached bundle_sha256 does not match computed)."}
-
-      {:error, :artifact_hash_mismatch} ->
-        {:error, "Proof artifact hash mismatch."}
-
-      {:error, :not_found} ->
-        {:error, "Proof not found for #{target}."}
-
-      {:error, reason} ->
-        {:error, "Proof verify failed: #{inspect(reason)}"}
-    end
-  end
-
   def run_command(%{command: :task_claim, args: [task_id], options: options}, project_root) do
     with {:ok, task} <- task_in_current_session(project_root, task_id),
          {:ok, task_run} <-
            Platform.claim_task(task.id, nil, %{
              "execution_mode" => normalize_task_execution_mode(options[:execution_mode])
            }) do
-      {:ok, ["Claimed task ##{task.id}: run ##{task_run.id} is #{task_run.status}."]}
+      reply(options, task_run_payload(task, task_run), [
+        "Claimed task ##{task.id}: run ##{task_run.id} is #{task_run.status}."
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -234,7 +218,9 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
              "progress" => options[:progress],
              "note" => options[:note]
            }) do
-      {:ok, ["Heartbeat recorded for task ##{task.id}: run ##{task_run.id}."]}
+      reply(options, task_run_payload(task, task_run), [
+        "Heartbeat recorded for task ##{task.id}: run ##{task_run.id}."
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -254,7 +240,9 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
     with {:ok, task} <- task_in_current_session(project_root, task_id),
          {:ok, checks} <- decode_required_json_list(options[:checks], "checks"),
          {:ok, results} <- Platform.record_task_checks(task.id, nil, checks) do
-      {:ok, ["Recorded #{length(results)} check result(s) for task ##{task.id}."]}
+      reply(options, %{"task_id" => task.id, "recorded" => length(results)}, [
+        "Recorded #{length(results)} check result(s) for task ##{task.id}."
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -283,7 +271,9 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
              "output" => output,
              "metadata" => metadata
            }) do
-      {:ok, ["Reported task ##{task.id}: run ##{task_run.id} now #{task_run.status}."]}
+      reply(options, task_run_payload(task, task_run), [
+        "Reported task ##{task.id}: run ##{task_run.id} now #{task_run.status}."
+      ])
     else
       {:error, :wrong_session} ->
         {:error, "That task does not belong to the current governed session."}
@@ -304,7 +294,13 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
 
     with {:ok, parsed_id} <- parse_id(task_id),
          {:ok, result} <- Execution.run_task(parsed_id, agent_run_opts(options, root)) do
-      {:ok, agent_execution_lines(result)}
+      payload =
+        Map.take(
+          result,
+          ~w(task_id agent_id mode status package_root oauth_client_id client_secret bundle_path)
+        )
+
+      reply(options, payload, agent_execution_lines(result))
     else
       {:error, :invalid_id} ->
         {:error, "Task id must be an integer."}
@@ -329,14 +325,21 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
           ]
         end)
 
-      {:ok,
-       [
-         "Delegated session ##{result["session_id"]}.",
-         "Project root: #{result["project_root"]}",
-         "Task count: #{result["task_count"]}",
-         "Results:"
-         | session_lines
-       ]}
+      payload = %{
+        "session_id" => result["session_id"],
+        "project_root" => result["project_root"],
+        "task_count" => result["task_count"],
+        "results" =>
+          Enum.map(result["results"], &Map.take(&1, ~w(task_id status agent_id mode error)))
+      }
+
+      reply(options, payload, [
+        "Delegated session ##{result["session_id"]}.",
+        "Project root: #{result["project_root"]}",
+        "Task count: #{result["task_count"]}",
+        "Results:"
+        | session_lines
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Session id must be an integer."}
@@ -346,7 +349,7 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
     end
   end
 
-  def run_command(%{command: :graph_show, args: [session_id]}, _project_root) do
+  def run_command(%{command: :graph_show, args: [session_id], options: options}, _project_root) do
     with {:ok, parsed_id} <- parse_id(session_id) do
       graph = Platform.ensure_session_graph(parsed_id)
 
@@ -355,28 +358,42 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
           "  #{edge.from_task_id} -> #{edge.to_task_id} [#{edge.dependency_type}]"
         end)
 
-      {:ok,
-       [
-         "Task graph for session ##{parsed_id}:",
-         "Ready tasks: #{Enum.join(Enum.map(graph.ready_task_ids, &to_string/1), ", ")}",
-         "Edges:"
-         | edge_lines
-       ]}
+      payload = %{
+        "session_id" => parsed_id,
+        "ready_task_ids" => graph.ready_task_ids,
+        "edges" =>
+          Enum.map(graph.edges, &Map.take(&1, [:from_task_id, :to_task_id, :dependency_type]))
+      }
+
+      reply(options, payload, [
+        "Task graph for session ##{parsed_id}:",
+        "Ready tasks: #{Enum.join(Enum.map(graph.ready_task_ids, &to_string/1), ", ")}",
+        "Edges:"
+        | edge_lines
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Session id must be an integer."}
     end
   end
 
-  def run_command(%{command: :execute_session, args: [session_id]}, _project_root) do
+  def run_command(
+        %{command: :execute_session, args: [session_id], options: options},
+        _project_root
+      ) do
     with {:ok, parsed_id} <- parse_id(session_id),
          {:ok, graph} <- Platform.execute_session(parsed_id) do
-      {:ok,
-       [
-         "Executed scheduling for session ##{parsed_id}.",
-         "Ready tasks: #{Enum.join(Enum.map(graph.ready_task_ids, &to_string/1), ", ")}",
-         "Task runs: #{length(graph.task_runs)}"
-       ]}
+      payload = %{
+        "session_id" => parsed_id,
+        "ready_task_ids" => graph.ready_task_ids,
+        "task_run_count" => length(graph.task_runs)
+      }
+
+      reply(options, payload, [
+        "Executed scheduling for session ##{parsed_id}.",
+        "Ready tasks: #{Enum.join(Enum.map(graph.ready_task_ids, &to_string/1), ", ")}",
+        "Task runs: #{length(graph.task_runs)}"
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Session id must be an integer."}
@@ -397,5 +414,9 @@ defmodule ControlKeel.CLI.Dispatch.Execution do
       {:error, {:missing_option, option}} ->
         {:error, "Missing required option --#{option}"}
     end
+  end
+
+  defp task_run_payload(task, task_run) do
+    %{"task_id" => task.id, "run_id" => task_run.id, "status" => task_run.status}
   end
 end

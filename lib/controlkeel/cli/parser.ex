@@ -76,7 +76,7 @@ defmodule ControlKeel.CLI.Parser do
     json: :boolean,
     project_root: :string
   ]
-  @mcp_switches [project_root: :string, json: :boolean]
+  @mcp_switches [project_root: :string]
   @memory_search_switches [session_id: :integer, type: :string, json: :boolean]
   @deploy_analyze_switches [project_root: :string, json: :boolean]
   @deploy_cost_switches [
@@ -135,7 +135,7 @@ defmodule ControlKeel.CLI.Parser do
   @benchmark_list_switches [domain_pack: :string, format: :string, json: :boolean]
   @benchmark_compare_switches [format: :string, json: :boolean]
   @benchmark_export_switches [format: :string, json: :boolean]
-  @watch_switches [interval: :integer, status: :boolean, json: :boolean]
+  @watch_switches [interval: :integer, status: :boolean]
   @obs_switches [
     by: :string,
     days: :integer,
@@ -184,7 +184,7 @@ defmodule ControlKeel.CLI.Parser do
     json: :boolean
   ]
   @webhook_list_switches [workspace_id: :integer, json: :boolean]
-  @worker_start_switches [service_account_token: :string, interval: :integer, json: :boolean]
+  @worker_start_switches [service_account_token: :string, interval: :integer]
   @provider_default_switches [scope: :string, project_root: :string, json: :boolean]
   @provider_set_key_switches [value: :string, json: :boolean]
   @provider_set_base_url_switches [value: :string, json: :boolean]
@@ -264,7 +264,7 @@ defmodule ControlKeel.CLI.Parser do
   @detach_switches [project_root: :string, json: :boolean, force: :boolean]
   @agents_doctor_switches [project_root: :string, json: :boolean]
   @cloud_doctor_switches [project_root: :string, json: :boolean]
-  @login_switches [server: :string, json: :boolean]
+  @login_switches [server: :string]
   @logout_switches [json: :boolean]
   @whoami_switches [server: :string, json: :boolean]
   @cloud_connect_switches [
@@ -445,6 +445,9 @@ defmodule ControlKeel.CLI.Parser do
       ["capabilities" | rest] ->
         parse_with_switches(:capabilities, rest, @capabilities_switches)
 
+      ["agent-commands" | rest] ->
+        parse_with_switches(:agent_commands, rest, @capabilities_switches)
+
       ["init" | rest] ->
         parse_with_switches(:init, rest, @init_switches)
 
@@ -610,8 +613,8 @@ defmodule ControlKeel.CLI.Parser do
       ["route-agent" | rest] ->
         parse_with_switches(:route_agent, rest, @route_agent_switches)
 
-      ["task", "complete", task_id] ->
-        {:ok, %{command: :task_complete, options: %{}, args: [task_id]}}
+      ["task", "complete", task_id | rest] ->
+        parse_json_only(:task_complete, [task_id], rest)
 
       ["task", "claim", task_id | rest] ->
         parse_task_command(:task_claim, task_id, rest, @task_claim_switches)
@@ -670,20 +673,20 @@ defmodule ControlKeel.CLI.Parser do
           err -> err
         end
 
-      ["registry", "sync", "acp"] ->
-        {:ok, %{command: :registry_sync_acp, options: %{}, args: []}}
+      ["registry", "sync", "acp" | rest] ->
+        parse_json_only(:registry_sync_acp, [], rest)
 
-      ["registry", "status", "acp"] ->
-        {:ok, %{command: :registry_status_acp, options: %{}, args: []}}
+      ["registry", "status", "acp" | rest] ->
+        parse_json_only(:registry_status_acp, [], rest)
 
       ["sandbox", "status" | rest] ->
         parse_with_switches(:sandbox_status, rest, @sandbox_status_switches)
 
-      ["sandbox", "config", adapter] ->
-        {:ok, %{command: :sandbox_config, options: %{adapter: adapter}, args: []}}
-
       ["sandbox", "config"] ->
         {:ok, %{command: :sandbox_status, options: %{}, args: []}}
+
+      ["sandbox", "config", adapter | rest] ->
+        parse_json_only(:sandbox_config, [], rest, %{adapter: adapter})
 
       ["status" | rest] ->
         parse_with_switches(:status, rest, @status_switches)
@@ -790,8 +793,8 @@ defmodule ControlKeel.CLI.Parser do
       ["findings" | rest] ->
         parse_with_switches(:findings, rest, @findings_switches)
 
-      ["approve", finding_id] ->
-        {:ok, %{command: :approve, options: %{}, args: [finding_id]}}
+      ["approve", finding_id | rest] ->
+        parse_json_only(:approve, [finding_id], rest)
 
       ["allow", finding_id] ->
         {:ok, %{command: :allow, options: %{}, args: [finding_id]}}
@@ -799,20 +802,20 @@ defmodule ControlKeel.CLI.Parser do
       ["proofs" | rest] ->
         parse_with_switches(:proofs, rest, @proofs_switches)
 
-      ["proof", id] ->
-        {:ok, %{command: :proof, options: %{}, args: [id]}}
+      ["proof", "verify", id | rest] ->
+        parse_json_only(:proof_verify, [id], rest)
 
-      ["proof", "verify", id] ->
-        {:ok, %{command: :proof_verify, options: %{}, args: [id]}}
+      ["proof", id | rest] ->
+        parse_json_only(:proof, [id], rest)
 
       ["audit-log", session_id | rest] ->
         parse_audit_log(session_id, rest)
 
-      ["pause", task_id] ->
-        {:ok, %{command: :pause, options: %{}, args: [task_id]}}
+      ["pause", task_id | rest] ->
+        parse_json_only(:pause, [task_id], rest)
 
-      ["resume", task_id] ->
-        {:ok, %{command: :resume, options: %{}, args: [task_id]}}
+      ["resume", task_id | rest] ->
+        parse_json_only(:resume, [task_id], rest)
 
       ["memory", "search", query | rest] ->
         parse_memory_search(query, rest)
@@ -844,14 +847,14 @@ defmodule ControlKeel.CLI.Parser do
       ["benchmark", "run" | rest] ->
         parse_with_switches(:benchmark_run, rest, @benchmark_run_switches)
 
-      ["benchmark", "show", id] ->
-        {:ok, %{command: :benchmark_show, options: %{}, args: [id]}}
+      ["benchmark", "show", id | rest] ->
+        parse_json_only(:benchmark_show, [id], rest)
 
       ["benchmark", "compare", run_id | rest] ->
         parse_benchmark_compare(run_id, rest)
 
-      ["benchmark", "import", run_id, subject, file_path] ->
-        {:ok, %{command: :benchmark_import, options: %{}, args: [run_id, subject, file_path]}}
+      ["benchmark", "import", run_id, subject, file_path | rest] ->
+        parse_json_only(:benchmark_import, [run_id, subject, file_path], rest)
 
       ["benchmark", "export", run_id | rest] ->
         parse_benchmark_export(run_id, rest)
@@ -862,11 +865,11 @@ defmodule ControlKeel.CLI.Parser do
       ["service-account", "list" | rest] ->
         parse_with_switches(:service_account_list, rest, @service_account_list_switches)
 
-      ["service-account", "revoke", id] ->
-        {:ok, %{command: :service_account_revoke, options: %{}, args: [id]}}
+      ["service-account", "revoke", id | rest] ->
+        parse_json_only(:service_account_revoke, [id], rest)
 
-      ["service-account", "rotate", id] ->
-        {:ok, %{command: :service_account_rotate, options: %{}, args: [id]}}
+      ["service-account", "rotate", id | rest] ->
+        parse_json_only(:service_account_rotate, [id], rest)
 
       ["policy-set", "create" | rest] ->
         parse_with_switches(:policy_set_create, rest, @policy_set_create_switches)
@@ -883,14 +886,14 @@ defmodule ControlKeel.CLI.Parser do
       ["webhook", "list" | rest] ->
         parse_with_switches(:webhook_list, rest, @webhook_list_switches)
 
-      ["webhook", "replay", id] ->
-        {:ok, %{command: :webhook_replay, options: %{}, args: [id]}}
+      ["webhook", "replay", id | rest] ->
+        parse_json_only(:webhook_replay, [id], rest)
 
-      ["graph", "show", session_id] ->
-        {:ok, %{command: :graph_show, options: %{}, args: [session_id]}}
+      ["graph", "show", session_id | rest] ->
+        parse_json_only(:graph_show, [session_id], rest)
 
-      ["execute", session_id] ->
-        {:ok, %{command: :execute_session, options: %{}, args: [session_id]}}
+      ["execute", session_id | rest] ->
+        parse_json_only(:execute_session, [session_id], rest)
 
       ["worker", "start" | rest] ->
         parse_with_switches(:worker_start, rest, @worker_start_switches)
@@ -934,14 +937,14 @@ defmodule ControlKeel.CLI.Parser do
       ["deploy", "cost" | rest] ->
         parse_with_switches(:deploy_cost, rest, @deploy_cost_switches)
 
-      ["deploy", "dns", stack] ->
-        {:ok, %{command: :deploy_dns, options: %{stack: stack}, args: []}}
+      ["deploy", "dns", stack | rest] ->
+        parse_json_only(:deploy_dns, [], rest, %{stack: stack})
 
-      ["deploy", "migration", stack] ->
-        {:ok, %{command: :deploy_migration, options: %{stack: stack}, args: []}}
+      ["deploy", "migration", stack | rest] ->
+        parse_json_only(:deploy_migration, [], rest, %{stack: stack})
 
-      ["deploy", "scaling", stack] ->
-        {:ok, %{command: :deploy_scaling, options: %{stack: stack}, args: []}}
+      ["deploy", "scaling", stack | rest] ->
+        parse_json_only(:deploy_scaling, [], rest, %{stack: stack})
 
       ["cost", "optimize" | rest] ->
         parse_with_switches(:cost_optimize, rest, @cost_optimize_switches)
@@ -1005,6 +1008,13 @@ defmodule ControlKeel.CLI.Parser do
 
       true ->
         {:ok, %{command: command, options: options, args: []}}
+    end
+  end
+
+  # Commands whose only flag is --json.
+  defp parse_json_only(command, args, rest, options \\ %{}) do
+    with {:ok, parsed} <- parse_with_switches(command, rest, json: :boolean) do
+      {:ok, %{parsed | args: args, options: Enum.into(parsed.options, options)}}
     end
   end
 

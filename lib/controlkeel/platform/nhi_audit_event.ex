@@ -4,9 +4,12 @@ defmodule ControlKeel.Platform.NhiAuditEvent do
 
   Events:
     - `"provisioned"` — identity created and issued a token
-    - `"token_rotated"` — token was rotated; prior token is invalid
+    - `"token_rotated"` — token was rotated; the prior token stops working at once, or at
+      `previous_token_expires_at` when a rotation overlap is configured
     - `"deprovisioned"` — identity revoked; no further calls allowed
     - `"last_used_updated"` — last_used_at refreshed on authentication
+    - `"dormant_used"` — an account unused for a long time was used again
+    - `"access_token_revoked"` — one OAuth access token was revoked
   """
 
   use Ecto.Schema
@@ -14,7 +17,10 @@ defmodule ControlKeel.Platform.NhiAuditEvent do
 
   alias ControlKeel.Platform.ServiceAccount
 
-  @event_types ~w(provisioned token_rotated deprovisioned last_used_updated expiry_updated expired)
+  @event_types ~w(
+    provisioned token_rotated deprovisioned last_used_updated expiry_updated expired
+    dormant_used access_token_revoked
+  )
 
   schema "nhi_audit_events" do
     field :event_type, :string

@@ -42,6 +42,7 @@ Hosted MCP uses service-account OAuth and exposes CK tools through:
 - `GET /.well-known/oauth-protected-resource`
 - `GET /.well-known/oauth-authorization-server`
 - `POST /oauth/token`
+- `POST /oauth/revoke`
 
 Minimal A2A uses:
 

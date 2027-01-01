@@ -105,6 +105,101 @@ defmodule ControlKeel.CLI.CatalogTest do
     end
   end
 
+  # Adding a command here means an agent may run it without asking a person.
+  @agent_paths [
+    "agent-commands",
+    "agents list",
+    "capabilities",
+    "context",
+    "cost compare",
+    "cost optimize",
+    "deploy analyze",
+    "deploy cost",
+    "deploy dns <stack>",
+    "deploy migration <stack>",
+    "deploy scaling <stack>",
+    "findings",
+    "findings translate",
+    "graph show <session-id>",
+    "help",
+    "memory search <query>",
+    "obs costs",
+    "obs memory [id]",
+    "obs problems",
+    "obs recommend",
+    "obs regressions",
+    "obs run <id>",
+    "obs status",
+    "obs timeline [id]",
+    "outcome leaderboard",
+    "outcome score <agent-id>",
+    "precommit-check",
+    "progress",
+    "proof <id>",
+    "proof verify <id>",
+    "proofs",
+    "release-ready",
+    "review diff",
+    "review plan open",
+    "review plan submit",
+    "review plan wait",
+    "review pr",
+    "review socket",
+    "route-agent",
+    "sandbox status",
+    "session list",
+    "skills list",
+    "skills validate",
+    "status",
+    "task checks <task-id>",
+    "task claim <task-id>",
+    "task complete <task-id>",
+    "task heartbeat <task-id>",
+    "task report <task-id>",
+    "token audit",
+    "validate",
+    "version"
+  ]
+
+  test "agent-commands lists only the reviewed agent commands" do
+    output = ExUnit.CaptureIO.capture_io(fn -> assert 0 == run!(["agent-commands", "--json"]) end)
+    assert %{"status" => "ok", "data" => data} = Jason.decode!(output)
+
+    assert data["commands"] |> Enum.map(& &1["path"]) |> Enum.sort() == @agent_paths
+    assert data["count"] == length(@agent_paths)
+
+    examples = Enum.flat_map(data["commands"], & &1["examples"])
+    refute Enum.any?(examples, &(&1 =~ "run task" or &1 =~ "session switch"))
+  end
+
+  test "commands that decide or change access are not for agents" do
+    for command <- [:approve, :allow, :review_plan_respond, :session_switch, :resume] do
+      refute Catalog.for_command(command).audience == :agent
+    end
+
+    for entry <- Catalog.for_audience(:agent) do
+      refute entry.family == :cloud_selfhost
+      refute entry.path =~ ~r/^(provider|org|user|workspace|service-account|policy-set|login)\b/
+    end
+  end
+
+  test "help groups every command by audience" do
+    output = ExUnit.CaptureIO.capture_io(fn -> assert 0 == run!(["help"]) end)
+    [_, groups] = String.split(output, "Commands for agents", parts: 2)
+    [agent, rest] = String.split(groups, "Commands for developers", parts: 2)
+    [developer, operator] = String.split(rest, "Commands for operators", parts: 2)
+
+    for {audience, text} <- [agent: agent, developer: developer, operator: operator],
+        entry <- Catalog.for_audience(audience) do
+      assert text =~ entry.path
+    end
+  end
+
+  defp run!(argv) do
+    {:ok, parsed} = CLI.parse(argv)
+    CLI.execute(parsed)
+  end
+
   test "each command has exactly one catalog and dispatch owner" do
     entries = Catalog.all()
     command_counts = Enum.frequencies_by(entries, & &1.command)

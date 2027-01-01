@@ -18,7 +18,7 @@ defmodule ControlKeel.CLI.Dispatch.Review do
              head_ref,
              governance_opts(options, root)
            ) do
-      {:ok, review_lines(review, "merge")}
+      reply(options, review, review_lines(review, "merge"))
     end
   end
 
@@ -26,7 +26,7 @@ defmodule ControlKeel.CLI.Dispatch.Review do
     root = options[:project_root] || project_root
 
     with {:ok, review} <- review_pr_input(options, root) do
-      {:ok, review_lines(review, "merge")}
+      reply(options, review, review_lines(review, "merge"))
     end
   end
 
@@ -43,7 +43,7 @@ defmodule ControlKeel.CLI.Dispatch.Review do
              |> Keyword.put(:source, "socket_review")
              |> Keyword.put(:phase, "dependency_review")
            ) do
-      {:ok, review_lines(review, "dependency")}
+      reply(options, review, review_lines(review, "dependency"))
     end
   end
 

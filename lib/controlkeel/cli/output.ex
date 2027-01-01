@@ -20,6 +20,22 @@ defmodule ControlKeel.CLI.Output do
     end
   end
 
+  @doc """
+  Answers a command with `payload` in JSON mode, or with `lines` as text.
+  """
+  def reply(options, payload, lines) do
+    if json_option?(options), do: {:ok, [Jason.encode!(payload)]}, else: {:ok, lines}
+  end
+
+  @doc """
+  Like `reply/3` for a failed command. `payload` becomes the error's `details`.
+  """
+  def reply_error(options, message, payload) do
+    if json_option?(options), do: {:error, message, payload}, else: {:error, message}
+  end
+
+  def json_option?(options), do: options[:json] == true or options[:format] == "json"
+
   def json_requested?(argv) when is_list(argv) do
     Enum.any?(argv, &(&1 == "--json")) or format_json_requested?(argv)
   end

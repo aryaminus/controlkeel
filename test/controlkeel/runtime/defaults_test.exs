@@ -386,4 +386,39 @@ defmodule ControlKeel.Runtime.DefaultsTest do
       end)
     end
   end
+
+  test "service account limits are read from the environment and a bad value stops the boot",
+       %{tmp_home: tmp_home} do
+    runtime_config = Path.expand("../../../config/runtime.exs", __DIR__)
+    prefix = "CONTROLKEEL_SERVICE_ACCOUNT_"
+    names = ~w(DEFAULT_DAYS MAX_DAYS ROTATION_OVERLAP_MINUTES DORMANT_DAYS REVOKE_DORMANT)
+
+    read = fn values ->
+      envs = Map.new(names, &{prefix <> &1, values[&1]})
+
+      with_envs(Map.put(envs, "CONTROLKEEL_HOME", tmp_home), fn ->
+        Config.Reader.read!(runtime_config, env: :test)[:controlkeel][:service_accounts]
+      end)
+    end
+
+    assert Enum.sort(read.(%{})) == [
+             default_days: nil,
+             dormant_days: 90,
+             max_days: nil,
+             revoke_dormant: false,
+             rotation_overlap_minutes: 0
+           ]
+
+    assert read.(%{"DEFAULT_DAYS" => "30", "MAX_DAYS" => "90"})[:max_days] == 90
+
+    for bad <- [
+          %{"MAX_DAYS" => "90d"},
+          %{"MAX_DAYS" => "0"},
+          %{"DEFAULT_DAYS" => "91", "MAX_DAYS" => "90"},
+          %{"ROTATION_OVERLAP_MINUTES" => "1441"},
+          %{"REVOKE_DORMANT" => "yes"}
+        ] do
+      assert_raise ArgumentError, fn -> read.(bad) end
+    end
+  end
 end

@@ -15,6 +15,7 @@ defmodule ControlKeel.Platform do
     IntegrationWebhook,
     NhiAuditEvent,
     PolicySet,
+    RevokedAccessToken,
     ServiceAccount,
     TaskCheckResult,
     TaskEdge,
@@ -89,9 +90,9 @@ defmodule ControlKeel.Platform do
       expires that many days from now
     * `"expires_at"` — absolute `:utc_datetime` or ISO8601 string
 
-  `"expires_in_days"` wins when both are supplied. Omitting both leaves
-  `expires_at` `nil`, meaning the credential never expires — the behavior of
-  every account provisioned before expiry existed.
+  `"expires_in_days"` wins when both are supplied. Omitting both uses the
+  configured default lifetime, or else the configured maximum. With neither
+  configured, `expires_at` is `nil` and the credential never expires.
 
   Options:
 
@@ -103,9 +104,9 @@ defmodule ControlKeel.Platform do
       hand out scopes it holds, and nothing that outlives it; otherwise
       `{:error, :forbidden}` is returned. Without an expiry, its own is used.
 
-  Returns `{:error, %Ecto.Changeset{}}` when either key is malformed or when
+  Returns `{:error, %Ecto.Changeset{}}` when either key is malformed, when
   an explicit expiry is not in the future, so a credential can never be
-  created already dead.
+  created already dead, or when it is past the configured maximum.
   """
   def create_service_account(workspace_id, attrs, opts \\ []) do
     token = generate_token()
@@ -117,6 +118,8 @@ defmodule ControlKeel.Platform do
     attrs =
       attrs
       |> Utils.stringify_keys_deep_list()
+      # A client-supplied date here would hide a dormant account.
+      |> Map.drop(["last_used_at", "rotated_at"])
       |> Map.put("workspace_id", workspace_id)
       |> Map.put("token_hash", token_hash(token))
       |> Map.put_new("status", "active")
@@ -125,7 +128,10 @@ defmodule ControlKeel.Platform do
 
     with {:ok, expires_at} <- parse_expiry(expiry_opts),
          :ok <- ensure_future_expiry(expires_at),
-         expires_at = expires_at || (opts[:granted_by] && opts[:granted_by].expires_at),
+         :ok <- ensure_within_max_lifetime(expires_at),
+         expires_at =
+           expires_at ||
+             earliest(default_expiry(), opts[:granted_by] && opts[:granted_by].expires_at),
          changeset =
            ServiceAccount.changeset(%ServiceAccount{}, Map.put(attrs, "expires_at", expires_at)),
          :ok <- ensure_grantable(opts[:granted_by], Ecto.Changeset.apply_changes(changeset)),
@@ -138,6 +144,10 @@ defmodule ControlKeel.Platform do
   # or rotating another account. People and local callers pass no `granted_by`.
   defp ensure_grantable(nil, _account), do: :ok
 
+  # A replaced token must not turn its last minutes into a fresh credential.
+  defp ensure_grantable(%ServiceAccount{superseded_token: true}, _account),
+    do: {:error, :forbidden}
+
   defp ensure_grantable(%ServiceAccount{} = granter, account) do
     if Scopes.covers?(ServiceAccount.scope_list(granter), ServiceAccount.scope_list(account)) and
          not outlives?(account.expires_at, granter.expires_at),
@@ -149,10 +159,18 @@ defmodule ControlKeel.Platform do
   defp outlives?(nil, _limit), do: true
   defp outlives?(expires_at, limit), do: DateTime.after?(expires_at, limit)
 
+  @no_previous_token %{previous_token_hash: nil, previous_token_expires_at: nil}
+
   def revoke_service_account(id) when is_integer(id) do
     case Repo.get(ServiceAccount, id) do
-      nil -> {:error, :not_found}
-      account -> account |> ServiceAccount.changeset(%{status: "revoked"}) |> Repo.update()
+      nil ->
+        {:error, :not_found}
+
+      account ->
+        account
+        |> ServiceAccount.changeset(%{status: "revoked"})
+        |> Ecto.Changeset.change(@no_previous_token)
+        |> Repo.update()
     end
   end
 
@@ -160,9 +178,13 @@ defmodule ControlKeel.Platform do
   Issues a fresh token for `id` and stamps `rotated_at`.
 
   Rotation replaces the secret, it does not renew the credential. Without
-  expiry options the existing `expires_at` is preserved verbatim (`nil` stays
-  non-expiring) so rotation can never silently extend a lifetime. Pass
-  `:expires_in_days` or `:expires_at` to deliberately re-arm one.
+  expiry options the existing `expires_at` is kept, so rotation can never
+  silently extend a lifetime. It is only ever shortened: an account without an
+  expiry gets the configured default, and none outlasts the configured maximum.
+  Pass `:expires_in_days` or `:expires_at` to deliberately re-arm one.
+
+  With `rotation_overlap_minutes` configured, the replaced token keeps working for
+  that long. Only the latest replaced token does, so rotating twice ends it.
 
   An already-expired account is not rotated unless a fresh expiry is supplied,
   which would otherwise hand back a token that fails on first use. A revoked
@@ -180,22 +202,39 @@ defmodule ControlKeel.Platform do
 
       account ->
         with :ok <- ensure_grantable(opts[:granted_by], account),
-             {:ok, expiry_attrs} <- rotation_expiry_attrs(account, opts) do
+             {:ok, expires_at} <- rotation_expiry(account, opts),
+             :ok <- ensure_grantable(opts[:granted_by], %{account | expires_at: expires_at}) do
           token = generate_token()
 
-          attrs =
-            %{
+          changeset =
+            account
+            |> ServiceAccount.changeset(%{
               token_hash: token_hash(token),
               last_used_at: nil,
               status: "active",
-              rotated_at: now()
-            }
-            |> Map.merge(expiry_attrs)
+              rotated_at: now(),
+              expires_at: expires_at
+            })
+            |> Ecto.Changeset.change(previous_token_attrs(account))
 
-          with {:ok, updated} <- account |> ServiceAccount.changeset(attrs) |> Repo.update() do
+          with {:ok, updated} <- Repo.update(changeset) do
             {:ok, %{service_account: updated, token: token}}
           end
         end
+    end
+  end
+
+  # Only a token that works right now may keep working.
+  defp previous_token_attrs(account) do
+    minutes = service_account_config(:rotation_overlap_minutes) || 0
+
+    if minutes > 0 and ServiceAccount.usable?(account) do
+      %{
+        previous_token_hash: account.token_hash,
+        previous_token_expires_at: DateTime.add(now(), minutes, :minute)
+      }
+    else
+      @no_previous_token
     end
   end
 
@@ -205,7 +244,9 @@ defmodule ControlKeel.Platform do
   Accepts `:expires_at` (`:utc_datetime`, ISO8601 string, or `nil` to clear)
   or `:expires_in_days` (positive integer). Unlike creation, a past
   `:expires_at` is accepted: expiring a credential immediately is a valid
-  administrative action, and `expire_service_account/1` builds on it.
+  administrative action, and `expire_service_account/1` builds on it. The
+  configured default and maximum lifetimes apply, so clearing an expiry sets the
+  default when there is one.
   """
   @spec update_service_account_expiry(integer(), keyword()) ::
           {:ok, ServiceAccount.t()} | {:error, :not_found | Ecto.Changeset.t()}
@@ -216,6 +257,8 @@ defmodule ControlKeel.Platform do
 
       account ->
         with {:ok, expires_at} <- requested_expiry(opts),
+             :ok <- ensure_within_max_lifetime(expires_at),
+             expires_at = expires_at || default_expiry(),
              {:ok, updated} <-
                account |> ServiceAccount.changeset(%{expires_at: expires_at}) |> Repo.update() do
           record_nhi_event(updated.id, "expiry_updated",
@@ -249,6 +292,7 @@ defmodule ControlKeel.Platform do
         with {:ok, updated} <-
                account
                |> ServiceAccount.changeset(%{expires_at: expired_at})
+               |> Ecto.Changeset.change(@no_previous_token)
                |> Repo.update() do
           record_nhi_event(updated.id, "expired",
             actor: Keyword.get(opts, :actor),
@@ -264,28 +308,72 @@ defmodule ControlKeel.Platform do
   end
 
   def authenticate_service_account(token) when is_binary(token) do
-    case Repo.get_by(ServiceAccount, token_hash: token_hash(token), status: "active") do
-      nil ->
-        {:error, :unauthorized}
+    # An expired credential answers exactly like a revoked or unknown one:
+    # callers keep their existing `:unauthorized` handling and the response
+    # body cannot be used to probe which tokens exist.
+    with %ServiceAccount{} = account <- account_for_token(token_hash(token)),
+         true <- ServiceAccount.usable?(account),
+         :ok <- check_dormant(account) do
+      {:ok, _updated} =
+        account |> ServiceAccount.changeset(%{last_used_at: now()}) |> Repo.update()
 
-      account ->
-        # An expired credential answers exactly like a revoked or unknown one:
-        # callers keep their existing `:unauthorized` handling and the response
-        # body cannot be used to probe which tokens exist.
-        if ServiceAccount.expired?(account) do
-          {:error, :unauthorized}
-        else
-          {:ok, _updated} =
-            account
-            |> ServiceAccount.changeset(%{
-              last_used_at: DateTime.utc_now() |> DateTime.truncate(:second)
-            })
-            |> Repo.update()
-
-          {:ok, Repo.preload(account, :workspace)}
-        end
+      {:ok, Repo.preload(account, :workspace)}
+    else
+      _ -> {:error, :unauthorized}
     end
   end
+
+  defp account_for_token(hash) do
+    with nil <- Repo.get_by(ServiceAccount, token_hash: hash),
+         %ServiceAccount{} = account <- Repo.get_by(ServiceAccount, previous_token_hash: hash),
+         true <- ServiceAccount.previous_token_valid?(account) do
+      %{account | superseded_token: true}
+    end
+  end
+
+  # Records the use of a long unused account, and revokes it if configured to.
+  defp check_dormant(account) do
+    if ServiceAccount.dormant?(account) do
+      revoke? = service_account_config(:revoke_dormant) == true
+
+      record_nhi_event(account.id, "dormant_used",
+        actor: "system",
+        metadata: %{
+          "name" => account.name,
+          "last_used_at" => account.last_used_at && DateTime.to_iso8601(account.last_used_at),
+          "revoked" => revoke?
+        }
+      )
+
+      if revoke?, do: revoke_agent_identity(account.id, actor: "system"), else: :ok
+    else
+      :ok
+    end
+  end
+
+  @doc """
+  Puts one OAuth access token on the denylist until `expires_at`, and drops the
+  entries that are no longer needed.
+  """
+  def revoke_access_token(%ServiceAccount{} = account, jti, %DateTime{} = expires_at) do
+    now = now()
+    Repo.delete_all(from(t in RevokedAccessToken, where: t.expires_at < ^now))
+
+    Repo.insert!(
+      %RevokedAccessToken{jti: jti, expires_at: DateTime.truncate(expires_at, :second)},
+      on_conflict: :nothing,
+      conflict_target: :jti
+    )
+
+    record_nhi_event(account.id, "access_token_revoked",
+      actor: "sa:#{account.id}",
+      metadata: %{"name" => account.name, "jti" => jti}
+    )
+
+    :ok
+  end
+
+  def access_token_revoked?(jti), do: Repo.get_by(RevokedAccessToken, jti: jti) != nil
 
   def service_account_has_scope?(%ServiceAccount{} = account, required_scopes) do
     granted = ServiceAccount.scope_list(account)
@@ -1305,24 +1393,52 @@ defmodule ControlKeel.Platform do
 
   # ── Credential expiry ───────────────────────────────────────────────────────
   #
-  # `nil` is the default expiry: a credential with no `expires_at` never
-  # expires. Rotation never touches an expiry unless the caller asks, so a
-  # secret refresh can never quietly become a lifetime extension.
+  # A credential with no `expires_at` never expires. Rotation never lengthens
+  # an expiry unless the caller asks, so a secret refresh can never quietly
+  # become a lifetime extension.
 
-  # Rotation keeps the current expiry unless the caller supplies a new one.
-  defp rotation_expiry_attrs(account, opts) do
+  defp service_account_config(key),
+    do: :controlkeel |> Application.get_env(:service_accounts, []) |> Keyword.get(key)
+
+  # The expiry of an account that asks for none.
+  defp default_expiry, do: days_from_now(service_account_config(:default_days)) || max_expiry()
+
+  defp max_expiry, do: days_from_now(service_account_config(:max_days))
+
+  defp days_from_now(nil), do: nil
+  defp days_from_now(days), do: DateTime.add(now(), days, :day)
+
+  defp earliest(nil, other), do: other
+  defp earliest(other, nil), do: other
+  defp earliest(a, b), do: Enum.min([a, b], DateTime)
+
+  defp ensure_within_max_lifetime(expires_at) do
+    limit = max_expiry()
+
+    if expires_at && outlives?(expires_at, limit),
+      do:
+        {:error,
+         expiry_error("expires_at", "must be within #{service_account_config(:max_days)} days")},
+      else: :ok
+  end
+
+  # Rotation keeps the current expiry, or shortens it to the configured limits,
+  # unless the caller supplies a new one.
+  defp rotation_expiry(account, opts) do
     expiry_given? =
       Keyword.get(opts, :expires_in_days) != nil or Keyword.has_key?(opts, :expires_at)
 
     cond do
       expiry_given? ->
-        with {:ok, expires_at} <- parse_expiry(opts), do: {:ok, %{expires_at: expires_at}}
+        with {:ok, expires_at} <- parse_expiry(opts),
+             :ok <- ensure_within_max_lifetime(expires_at),
+             do: {:ok, expires_at || default_expiry()}
 
       ServiceAccount.expired?(account) ->
         {:error, :expired}
 
       true ->
-        {:ok, %{}}
+        {:ok, earliest(account.expires_at || default_expiry(), max_expiry())}
     end
   end
 
@@ -1346,18 +1462,18 @@ defmodule ControlKeel.Platform do
     end
   end
 
-  defp expires_in_days_to_datetime(value) when is_integer(value) and value > 0,
+  defp expires_in_days_to_datetime(value) when value in 1..36_500,
     do: {:ok, DateTime.add(now(), value, :day)}
 
   defp expires_in_days_to_datetime(value) when is_binary(value) do
     case Integer.parse(String.trim(value)) do
-      {days, ""} when days > 0 -> {:ok, DateTime.add(now(), days, :day)}
-      _ -> {:error, expiry_error("expires_in_days", "must be a positive number of days")}
+      {days, ""} -> expires_in_days_to_datetime(days)
+      _ -> expires_in_days_to_datetime(nil)
     end
   end
 
   defp expires_in_days_to_datetime(_value),
-    do: {:error, expiry_error("expires_in_days", "must be a positive number of days")}
+    do: {:error, expiry_error("expires_in_days", "must be a whole number from 1 to 36500")}
 
   defp parse_expires_at(nil), do: {:ok, nil}
   defp parse_expires_at(%DateTime{} = at), do: {:ok, DateTime.truncate(at, :second)}
@@ -1528,7 +1644,10 @@ defmodule ControlKeel.Platform do
       record_nhi_event(id, "token_rotated",
         actor: actor,
         metadata: %{
-          "name" => account.name
+          "name" => account.name,
+          "previous_token_expires_at" =>
+            account.previous_token_expires_at &&
+              DateTime.to_iso8601(account.previous_token_expires_at)
         }
       )
 

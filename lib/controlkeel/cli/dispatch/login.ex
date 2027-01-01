@@ -16,11 +16,12 @@ defmodule ControlKeel.CLI.Dispatch.Login do
   """
 
   alias ControlKeel.CLI.LoginStore
+  alias ControlKeel.CLI.Output
 
   @grant_type "urn:ietf:params:oauth:grant-type:device_code"
 
   def run_command(%{command: :login, options: options}, _project_root) do
-    server = normalize_server(Map.get(options, :server) || default_server())
+    server = normalize_server(options[:server] || default_server())
 
     case start_device(server) do
       {:ok, payload} ->
@@ -42,11 +43,13 @@ defmodule ControlKeel.CLI.Dispatch.Login do
   end
 
   def run_command(%{command: :whoami, options: options}, _project_root) do
-    server = normalize_server(Map.get(options, :server) || default_server())
+    server = normalize_server(options[:server] || default_server())
 
     case LoginStore.load() do
       {:ok, %{"email" => email}} ->
-        report({:ok, "Signed in as #{email} (#{server})"})
+        Output.reply(options, %{"email" => email, "server" => server}, [
+          "Signed in as #{email} (#{server})"
+        ])
 
       :error ->
         report({:error, "Not signed in. Run: controlkeel login --server #{server}"})

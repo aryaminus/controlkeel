@@ -75,6 +75,8 @@ defmodule ControlKeelWeb.Router do
     get "/.well-known/agent-card.json", ProtocolController, :a2a_card
     get "/.well-known/agent.json", ProtocolController, :a2a_card
     post "/oauth/token", OAuthController, :token
+    # RFC 7009 token revocation.
+    post "/oauth/revoke", OAuthController, :revoke
     # RFC 8628 device authorization grant (CLI sign-in).
     post "/device_authorization", DeviceAuthController, :authorize
     post "/oauth/device_token", DeviceAuthController, :token
@@ -359,6 +361,26 @@ defmodule ControlKeelWeb.Router do
     get "/benchmarks/runs/:id/compare", ApiController, :compare_benchmark_run
     post "/benchmarks/runs/:id/import", ApiController, :import_benchmark_result
     get "/benchmarks/runs/:id/export", ApiController, :export_benchmark_run
+    get "/observability/status", API.ObservabilityController, :status
+    get "/observability/loop", API.ObservabilityController, :loop
+    get "/observability/problems", API.ObservabilityController, :problems
+    get "/observability/costs", API.ObservabilityController, :costs
+    get "/observability/compare", API.ObservabilityController, :compare
+    get "/observability/imports", API.ObservabilityController, :imports
+    get "/observability/trends", API.ObservabilityController, :trends
+    get "/observability/regressions", API.ObservabilityController, :regressions
+    get "/observability/recommendations", API.ObservabilityController, :recommendations
+    get "/observability/evals", API.ObservabilityController, :evals
+    get "/observability/evals/saved", API.ObservabilityController, :saved_evals
+    get "/observability/benchmarks/drafts", API.ObservabilityController, :benchmark_drafts
+    get "/observability/benchmarks/scenarios", API.ObservabilityController, :benchmark_scenarios
+    get "/observability/benchmarks/history", API.ObservabilityController, :benchmark_history
+    get "/observability/promotions", API.ObservabilityController, :promotions
+    get "/observability/memory-quality", API.ObservabilityController, :memory_quality
+    get "/observability/sessions/:id", API.ObservabilityController, :session
+    get "/observability/sessions/:id/timeline", API.ObservabilityController, :timeline
+    get "/observability/sessions/:id/memory", API.ObservabilityController, :memory
+    get "/observability/sessions/:id/export", API.ObservabilityController, :export
     get "/budget", ApiController, :get_budget
     get "/proof/:task_id", ApiController, :proof_bundle
     get "/memory/search", ApiController, :search_memory

@@ -2381,7 +2381,7 @@ defmodule ControlKeel.Mission do
       SELECT f.id, f.title, f.severity, f.category, f.plain_message, f.session_id, f.inserted_at
       FROM findings f
       INNER JOIN findings_fts fts ON f.id = fts.rowid
-      WHERE f.session_id IN (SELECT id FROM sessions WHERE workspace_id = ?)
+      WHERE f.workspace_id = ?
       AND findings_fts MATCH ?
       ORDER BY rank
       LIMIT ?
@@ -2417,7 +2417,7 @@ defmodule ControlKeel.Mission do
       SELECT t.id, t.title, t.status, t.validation_gate, t.session_id, t.inserted_at
       FROM tasks t
       INNER JOIN tasks_fts fts ON t.id = fts.rowid
-      WHERE t.session_id IN (SELECT id FROM sessions WHERE workspace_id = ?)
+      WHERE t.workspace_id = ?
       AND tasks_fts MATCH ?
       ORDER BY rank
       LIMIT ?
@@ -6858,11 +6858,11 @@ defmodule ControlKeel.Mission do
   end
 
   defp maybe_filter_finding_workspace(query, workspace_id) when is_integer(workspace_id) do
-    from([_f, s, _w] in query, where: s.workspace_id == ^workspace_id)
+    from([f, _s, _w] in query, where: f.workspace_id == ^workspace_id)
   end
 
   defp maybe_filter_finding_workspace(query, workspace_ids) when is_list(workspace_ids) do
-    from([_f, s, _w] in query, where: s.workspace_id in ^workspace_ids)
+    from([f, _s, _w] in query, where: f.workspace_id in ^workspace_ids)
   end
 
   defp maybe_filter_proof_workspace(query, nil), do: query
@@ -6872,14 +6872,14 @@ defmodule ControlKeel.Mission do
   end
 
   defp maybe_filter_proof_workspace(query, workspace_id) when is_integer(workspace_id) do
-    from([_proof, _task, session, _workspace] in query,
-      where: session.workspace_id == ^workspace_id
+    from([proof, _task, _session, _workspace] in query,
+      where: proof.workspace_id == ^workspace_id
     )
   end
 
   defp maybe_filter_proof_workspace(query, workspace_ids) when is_list(workspace_ids) do
-    from([_proof, _task, session, _workspace] in query,
-      where: session.workspace_id in ^workspace_ids
+    from([proof, _task, _session, _workspace] in query,
+      where: proof.workspace_id in ^workspace_ids
     )
   end
 

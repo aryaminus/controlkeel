@@ -26,6 +26,8 @@ defmodule ControlKeel.Mission.Review do
     field :assigned_at, :utc_datetime
     field :required_role, :string
 
+    # Set by the database from the session; never cast.
+    field :workspace_id, :integer
     belongs_to :session, Session
     belongs_to :task, Task
     belongs_to :previous_review, Review

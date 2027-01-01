@@ -159,6 +159,22 @@ listen on every interface.
 
 `CONTROLKEEL_API_TOKEN` works in local mode only. Hosted API requests use service accounts.
 
+### Service account lifetimes
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `CONTROLKEEL_SERVICE_ACCOUNT_DEFAULT_DAYS` | Lifetime of a new account that asks for no expiry. | the maximum, or no expiry |
+| `CONTROLKEEL_SERVICE_ACCOUNT_MAX_DAYS` | Longest lifetime an account can be given. | no limit |
+| `CONTROLKEEL_SERVICE_ACCOUNT_ROTATION_OVERLAP_MINUTES` | How long the old token keeps working after a rotation, up to `1440`. | `0` (stops at once) |
+| `CONTROLKEEL_SERVICE_ACCOUNT_DORMANT_DAYS` | Days without use after which an account is shown as unused. Using it again records a `dormant_used` audit event. | `90` |
+| `CONTROLKEEL_SERVICE_ACCOUNT_REVOKE_DORMANT` | Set to `true` to refuse and revoke an unused account when somebody tries to use it. | `false` |
+
+An invalid value stops ControlKeel from starting. Existing accounts keep their expiry
+until you rotate them; the limits apply then.
+
+If a token leaked and you use an overlap, revoke the account, which ends both tokens at
+once. To keep the account, rotate it twice: only the last replaced token gets the overlap.
+
 ## Backups and cutover
 
 - Back up Postgres; it owns cloud-side findings, reviews, memory, org data, workspace keys, and telemetry metadata.

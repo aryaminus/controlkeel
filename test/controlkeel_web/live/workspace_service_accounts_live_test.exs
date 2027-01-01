@@ -70,4 +70,40 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLiveTest do
 
     assert has_element?(view, "[data-scope-error]")
   end
+
+  test "the create form takes an expiry and shows a bad one" do
+    {org, ws, owner} = org_workspace!()
+
+    {:ok, view, _html} =
+      live(conn_for(owner, org), ~p"/saco/workspaces/#{ws.slug}/service-accounts")
+
+    form = &form(view, "#create-service-account", sa: %{name: "ci", expires_in_days: &1})
+
+    assert form.("0") |> render_submit() =~ "must be a whole number from 1 to 36500"
+    assert ControlKeel.Platform.list_service_accounts(ws.id) == []
+
+    form.("30") |> render_submit()
+    form.("") |> render_submit()
+
+    assert [bounded, forever] = ControlKeel.Platform.list_service_accounts(ws.id)
+    assert DateTime.diff(bounded.expires_at, DateTime.utc_now(), :day) in 29..30
+    assert forever.expires_at == nil
+  end
+
+  test "an unused account is marked" do
+    {org, ws, owner} = org_workspace!()
+
+    for name <- ["old", "new"],
+        do: ControlKeel.Platform.create_service_account(ws.id, %{"name" => name})
+
+    [new, old] = ControlKeel.Platform.list_service_accounts(ws.id)
+    long_ago = DateTime.utc_now() |> DateTime.add(-100, :day) |> DateTime.truncate(:second)
+    old |> Ecto.Changeset.change(inserted_at: long_ago) |> ControlKeel.Repo.update!()
+
+    {:ok, view, _html} =
+      live(conn_for(owner, org), ~p"/saco/workspaces/#{ws.slug}/service-accounts")
+
+    assert has_element?(view, "#sa-#{old.id} [data-sa-dormant]")
+    refute has_element?(view, "#sa-#{new.id} [data-sa-dormant]")
+  end
 end

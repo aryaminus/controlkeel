@@ -213,6 +213,55 @@ if System.get_env("CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE") == "true" do
   config :controlkeel, :webhook_allow_private, true
 end
 
+# Service account lifetimes. A bad value stops the boot, so a typo can't switch a limit off.
+service_account_integer = fn name, default, range ->
+  case System.get_env(name) do
+    unset when unset in [nil, ""] ->
+      default
+
+    value ->
+      with {number, ""} <- Integer.parse(value), true <- number in range do
+        number
+      else
+        _ ->
+          raise ArgumentError,
+                "invalid #{name}: #{inspect(value)}, expected #{range.first} to #{range.last}"
+      end
+  end
+end
+
+service_account_default_days =
+  service_account_integer.("CONTROLKEEL_SERVICE_ACCOUNT_DEFAULT_DAYS", nil, 1..36_500)
+
+service_account_max_days =
+  service_account_integer.("CONTROLKEEL_SERVICE_ACCOUNT_MAX_DAYS", nil, 1..36_500)
+
+if service_account_default_days && service_account_max_days &&
+     service_account_default_days > service_account_max_days do
+  raise ArgumentError,
+        "CONTROLKEEL_SERVICE_ACCOUNT_DEFAULT_DAYS is above CONTROLKEEL_SERVICE_ACCOUNT_MAX_DAYS"
+end
+
+config :controlkeel, :service_accounts,
+  default_days: service_account_default_days,
+  max_days: service_account_max_days,
+  rotation_overlap_minutes:
+    service_account_integer.("CONTROLKEEL_SERVICE_ACCOUNT_ROTATION_OVERLAP_MINUTES", 0, 0..1440),
+  dormant_days:
+    service_account_integer.("CONTROLKEEL_SERVICE_ACCOUNT_DORMANT_DAYS", 90, 1..36_500),
+  revoke_dormant:
+    (case System.get_env("CONTROLKEEL_SERVICE_ACCOUNT_REVOKE_DORMANT", "") do
+       value when value in ["", "false"] ->
+         false
+
+       "true" ->
+         true
+
+       value ->
+         raise ArgumentError,
+               "invalid CONTROLKEEL_SERVICE_ACCOUNT_REVOKE_DORMANT: #{inspect(value)}"
+     end)
+
 if webhook = System.get_env("CONTROLKEEL_WEBHOOK_URL") do
   config :controlkeel, :webhook_url, webhook
 end

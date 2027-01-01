@@ -18,6 +18,83 @@ defmodule ControlKeel.CLI.Catalog do
     :sandbox_execution
   ]
 
+  # What an agent can run as part of its own work. Leave out anything that approves,
+  # allows, changes identity, policy, budgets or credentials, or moves the project to
+  # another session: those are for people.
+  @agent_commands [
+    :help,
+    :version,
+    :capabilities,
+    :agent_commands,
+    :status,
+    :agents_list,
+    :context,
+    :validate,
+    :findings,
+    :findings_translate,
+    :proofs,
+    :proof,
+    :proof_verify,
+    :release_ready,
+    :progress,
+    :review_diff,
+    :review_pr,
+    :review_socket,
+    :review_plan_submit,
+    :review_plan_open,
+    :review_plan_wait,
+    :route_agent,
+    :task_complete,
+    :task_claim,
+    :task_heartbeat,
+    :task_checks,
+    :task_report,
+    :graph_show,
+    :obs_status,
+    :obs_run,
+    :obs_problems,
+    :obs_costs,
+    :obs_regressions,
+    :obs_recommend,
+    :obs_timeline,
+    :obs_memory,
+    :memory_search,
+    :session_list,
+    :skills_list,
+    :skills_validate,
+    :token_audit,
+    :cost_optimize,
+    :cost_compare,
+    :sandbox_status,
+    :precommit_check,
+    :deploy_analyze,
+    :deploy_cost,
+    :deploy_dns,
+    :deploy_migration,
+    :deploy_scaling,
+    :outcome_score,
+    :outcome_leaderboard
+  ]
+
+  # Running ControlKeel for a team: servers, organizations, policy, sync and audit.
+  # Every command in the cloud_selfhost family is for operators too.
+  @operator_commands [
+    :serve,
+    :audit_log,
+    :run_cloud_agent,
+    :worker_start,
+    :telemetry_enable,
+    :telemetry_disable,
+    :baseline_compute,
+    :mcp_registry_list,
+    :mcp_registry_check,
+    :mcp_guardrails_list,
+    :workspace_tool_policy_get,
+    :workspace_tool_policy_set
+  ]
+
+  @audiences [:agent, :developer, :operator]
+
   @default_safety @risk_keys
                   |> Enum.map(&{&1, false})
                   |> Map.new()
@@ -30,6 +107,12 @@ defmodule ControlKeel.CLI.Catalog do
   end
 
   def commands, do: Enum.map(all(), & &1.command)
+
+  def audiences, do: @audiences
+
+  def for_audience(audience) when audience in @audiences do
+    Enum.filter(all(), &(&1.audience == audience))
+  end
 
   def families do
     # Performance Optimization: Use Enum.group_by/3 instead of Enum.group_by/2 |> Enum.map/2
@@ -72,6 +155,7 @@ defmodule ControlKeel.CLI.Catalog do
       :command,
       :path,
       :family,
+      :audience,
       :summary,
       :examples,
       :inputs,
@@ -123,6 +207,7 @@ defmodule ControlKeel.CLI.Catalog do
         command: command,
         path: path,
         family: spec.family,
+        audience: audience(command, spec.family),
         summary: Map.get(overrides, :summary, spec.summary),
         examples: examples,
         inputs: inputs,
@@ -139,6 +224,13 @@ defmodule ControlKeel.CLI.Catalog do
     end)
   end
 
+  # A command nobody has sorted yet is for developers, never for agents.
+  defp audience(command, _family) when command in @agent_commands, do: :agent
+  defp audience(command, _family) when command in @operator_commands, do: :operator
+  defp audience(_command, :cloud_selfhost), do: :operator
+  defp audience(_command, _family), do: :developer
+
+  defp command_path(:agent_commands), do: "agent-commands"
   defp command_path(:serve), do: "serve"
   defp command_path(:help), do: "help"
   defp command_path(:version), do: "version"
@@ -302,6 +394,7 @@ defmodule ControlKeel.CLI.Catalog do
           :version,
           :doctor,
           :capabilities,
+          :agent_commands,
           :update,
           :setup,
           :init,
@@ -318,10 +411,13 @@ defmodule ControlKeel.CLI.Catalog do
         related_skills: ["controlkeel-governance"],
         safety: %{local_write: true, mutates: true},
         overrides: %{
+          serve: %{outputs: [:text]},
+          login: %{outputs: [:text]},
           help: read_only(),
           version: read_only(),
           doctor: read_only_json(),
           capabilities: read_only_json(),
+          agent_commands: read_only_json(),
           status: read_only_json(),
           watch: read_only()
         }
@@ -400,6 +496,7 @@ defmodule ControlKeel.CLI.Catalog do
           "ck_context_pack",
           "ck_validate",
           "ck_finding",
+          "ck_proof_read",
           "ck_regression_result"
         ],
         related_skills: ["controlkeel-governance", "proof-memory", "ship-readiness"],
@@ -409,7 +506,7 @@ defmodule ControlKeel.CLI.Catalog do
         ],
         overrides: %{
           approve: mutation(),
-          allow: mutation(),
+          allow: Map.put(mutation(), :outputs, [:text]),
           pause: mutation(),
           resume: mutation()
         }
@@ -473,7 +570,8 @@ defmodule ControlKeel.CLI.Catalog do
         examples: [
           "controlkeel route-agent --task 'fix bug' --json",
           "controlkeel run task 123 --agent auto --mode auto"
-        ]
+        ],
+        overrides: %{worker_start: %{outputs: [:text]}}
       ),
       spec(
         :observability,
@@ -559,7 +657,8 @@ defmodule ControlKeel.CLI.Catalog do
         safety: %{network: true},
         related_mcp_tools: ["ck_mcp_discover", "ck_tool_health", "ck_load_resources"],
         related_skills: ["agent-integration"],
-        examples: ["controlkeel mcp --project-root /abs/path", "controlkeel mcp registry list"]
+        examples: ["controlkeel mcp --project-root /abs/path", "controlkeel mcp registry list"],
+        overrides: %{mcp: %{outputs: [:text]}}
       ),
       spec(
         :skills_plugins_hooks,
@@ -702,7 +801,11 @@ defmodule ControlKeel.CLI.Catalog do
         inputs: [:flags, :file, :project_binding],
         outputs: [:text, :json, :csv, :openeval, :file],
         safety: %{local_write: true, mutates: true, dry_run: true},
-        related_mcp_tools: ["ck_regression_result"],
+        related_mcp_tools: [
+          "ck_benchmark_list",
+          "ck_benchmark_result_read",
+          "ck_regression_result"
+        ],
         related_skills: ["benchmark-operator"],
         examples: [
           "controlkeel eval run --suite governance-regression",

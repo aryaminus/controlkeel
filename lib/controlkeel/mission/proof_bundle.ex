@@ -18,6 +18,8 @@ defmodule ControlKeel.Mission.ProofBundle do
     field :external_id, :string
     field :synced_at, :utc_datetime
 
+    # Set by the database from the session; never cast.
+    field :workspace_id, :integer
     belongs_to :session, Session
     belongs_to :task, Task
 

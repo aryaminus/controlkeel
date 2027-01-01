@@ -5,7 +5,7 @@ defmodule ControlKeel.CLI.Dispatch.McpTools do
   alias ControlKeel.Agent.ACPRegistry
   import ControlKeel.CLI, except: [run_command: 2]
 
-  def run_command(%{command: :mcp_guardrails_list, options: _options}, _project_root) do
+  def run_command(%{command: :mcp_guardrails_list, options: options}, _project_root) do
     alias ControlKeel.Cloud.Guardrails
 
     summary = Guardrails.summary()
@@ -32,10 +32,10 @@ defmodule ControlKeel.CLI.Dispatch.McpTools do
           Enum.map(summary.allow_for_tools, &"  #{&1}")
       end
 
-    {:ok, header ++ pattern_rows ++ allow_rows}
+    reply(options, summary, header ++ pattern_rows ++ allow_rows)
   end
 
-  def run_command(%{command: :mcp_registry_list, options: _options}, _project_root) do
+  def run_command(%{command: :mcp_registry_list, options: options}, _project_root) do
     alias ControlKeel.Cloud.Mcp.Registry
 
     summary = Registry.summary()
@@ -67,7 +67,8 @@ defmodule ControlKeel.CLI.Dispatch.McpTools do
         ["Denylist:"] ++ Enum.map(denylist, &"  #{&1}")
       end
 
-    {:ok, header ++ allow_rows ++ [""] ++ deny_rows}
+    payload = Map.merge(summary, %{allowlist: entries, denylist: denylist})
+    reply(options, payload, header ++ allow_rows ++ [""] ++ deny_rows)
   end
 
   def run_command(
@@ -76,52 +77,51 @@ defmodule ControlKeel.CLI.Dispatch.McpTools do
       ) do
     alias ControlKeel.Cloud.Mcp.Registry
 
-    attested? = Map.get(options, :attested, false)
+    attested? = options[:attested] || false
     disposition = Registry.lookup(server_name, attested?: attested?)
 
-    line =
+    {allowed?, reason, line} =
       case disposition do
         :allowed ->
-          "ALLOWED: #{server_name}#{if attested?, do: " (attestation provided)", else: ""}"
+          {true, nil,
+           "ALLOWED: #{server_name}#{if attested?, do: " (attestation provided)", else: ""}"}
 
         {:denied, reason} ->
-          "DENIED:  #{server_name} (#{reason})"
+          {false, reason, "DENIED:  #{server_name} (#{reason})"}
       end
 
-    {:ok, [line]}
+    reply(options, %{"server" => server_name, "allowed" => allowed?, "reason" => reason}, [line])
   end
 
-  def run_command(%{command: :registry_sync_acp}, _project_root) do
+  def run_command(%{command: :registry_sync_acp, options: options}, _project_root) do
     case ACPRegistry.sync() do
       {:ok, status} ->
-        {:ok,
-         [
-           "Refreshed ACP registry cache.",
-           "Source: #{status["registry_url"]}",
-           "Fetched at: #{status["fetched_at"]}",
-           "Entries: #{status["entry_count"]}",
-           "Matched integrations: #{status["matched_integrations"]}",
-           "Cache: #{status["cache_path"]}"
-         ]}
+        reply(options, status, [
+          "Refreshed ACP registry cache.",
+          "Source: #{status["registry_url"]}",
+          "Fetched at: #{status["fetched_at"]}",
+          "Entries: #{status["entry_count"]}",
+          "Matched integrations: #{status["matched_integrations"]}",
+          "Cache: #{status["cache_path"]}"
+        ])
 
       {:error, reason} ->
         {:error, "Failed to refresh ACP registry cache: #{inspect(reason)}"}
     end
   end
 
-  def run_command(%{command: :registry_status_acp}, _project_root) do
+  def run_command(%{command: :registry_status_acp, options: options}, _project_root) do
     status = ACPRegistry.status()
 
-    {:ok,
-     [
-       "ACP registry cache status:",
-       "Source: #{status["registry_url"]}",
-       "Fetched at: #{status["fetched_at"] || "never"}",
-       "Entries: #{status["entry_count"]}",
-       "Matched integrations: #{status["matched_integrations"]}",
-       "Stale: #{if(status["stale"], do: "yes", else: "no")}",
-       "Cache: #{status["cache_path"]}"
-     ]}
+    reply(options, status, [
+      "ACP registry cache status:",
+      "Source: #{status["registry_url"]}",
+      "Fetched at: #{status["fetched_at"] || "never"}",
+      "Entries: #{status["entry_count"]}",
+      "Matched integrations: #{status["matched_integrations"]}",
+      "Stale: #{if(status["stale"], do: "yes", else: "no")}",
+      "Cache: #{status["cache_path"]}"
+    ])
   end
 
   def run_command(%{command: :mcp, options: options}, project_root) do

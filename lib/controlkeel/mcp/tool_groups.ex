@@ -24,6 +24,7 @@ defmodule ControlKeel.MCP.ToolGroups do
       "ck_review_feedback",
       "ck_regression_result",
       "ck_finding",
+      "ck_proof_read",
       "ck_goal",
       "ck_memory_record",
       "ck_memory_search",
@@ -50,7 +51,9 @@ defmodule ControlKeel.MCP.ToolGroups do
       "ck_trace_packet",
       "ck_failure_clusters",
       "ck_tool_health",
-      "ck_skill_evolution"
+      "ck_skill_evolution",
+      "ck_benchmark_list",
+      "ck_benchmark_result_read"
     ],
     "skills" => [
       "ck_skill_list",

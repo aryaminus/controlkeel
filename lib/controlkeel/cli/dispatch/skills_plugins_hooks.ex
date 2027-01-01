@@ -10,12 +10,15 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
 
     with {:ok, target} <- plugin_target(plugin),
          {:ok, plan} <- Skills.export(target, root, scope: "export") do
-      {:ok,
-       [
-         "Exported #{plugin} plugin bundle.",
-         "Target: #{plan.target}",
-         "Output: #{plan.output_dir}"
-       ] ++ Enum.map(plan.instructions, &"  #{&1}")}
+      reply(
+        options,
+        plan_payload(plan),
+        [
+          "Exported #{plugin} plugin bundle.",
+          "Target: #{plan.target}",
+          "Output: #{plan.output_dir}"
+        ] ++ Enum.map(plan.instructions, &"  #{&1}")
+      )
     else
       {:error, reason} ->
         {:error, "Failed to export plugin bundle: #{format_cli_error(reason)}"}
@@ -30,25 +33,38 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
     with {:ok, target} <- plugin_target(plugin) do
       case Skills.install(target, root, scope: scope) do
         {:ok, %{destination: destination} = result} ->
-          {:ok,
-           [
-             "Installed #{plugin} plugin bundle.",
-             "Target: #{target}",
-             "Scope: #{scope}",
-             "Destination: #{destination}",
-             "MCP mode: #{mode} (use #{plugin_mcp_hint(mode)})"
-           ] ++
-             maybe_cli_line("Marketplace", Map.get(result, :marketplace_destination))}
+          payload = %{
+            "target" => target,
+            "scope" => scope,
+            "destination" => destination,
+            "mcp_mode" => mode
+          }
+
+          reply(
+            options,
+            payload,
+            [
+              "Installed #{plugin} plugin bundle.",
+              "Target: #{target}",
+              "Scope: #{scope}",
+              "Destination: #{destination}",
+              "MCP mode: #{mode} (use #{plugin_mcp_hint(mode)})"
+            ] ++
+              maybe_cli_line("Marketplace", Map.get(result, :marketplace_destination))
+          )
 
         {:ok, %ControlKeel.Skills.SkillExportPlan{} = plan} ->
-          {:ok,
-           [
-             "Prepared #{plugin} plugin bundle.",
-             "Target: #{plan.target}",
-             "Scope: #{scope}",
-             "Output: #{plan.output_dir}",
-             "MCP mode: #{mode} (use #{plugin_mcp_hint(mode)})"
-           ] ++ Enum.map(plan.instructions, &"  #{&1}")}
+          reply(
+            options,
+            Map.merge(plan_payload(plan), %{"scope" => scope, "mcp_mode" => mode}),
+            [
+              "Prepared #{plugin} plugin bundle.",
+              "Target: #{plan.target}",
+              "Scope: #{scope}",
+              "Output: #{plan.output_dir}",
+              "MCP mode: #{mode} (use #{plugin_mcp_hint(mode)})"
+            ] ++ Enum.map(plan.instructions, &"  #{&1}")
+          )
 
         {:error, reason} ->
           {:error, "Failed to install plugin bundle: #{format_cli_error(reason)}"}
@@ -93,16 +109,27 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
     root = options[:project_root] || project_root
     result = Skills.validate(root)
 
-    {:ok,
-     [
-       "Skills valid: #{if(result.valid?, do: "yes", else: "no")}",
-       "Total skills: #{result.total}",
-       "Warnings: #{result.warning_count}",
-       "Errors: #{result.error_count}"
-     ] ++
-       Enum.map(result.diagnostics, fn diagnostic ->
-         "  [#{diagnostic.level}] #{diagnostic.code} — #{diagnostic.message}"
-       end)}
+    payload = %{
+      "valid" => result.valid?,
+      "total" => result.total,
+      "warning_count" => result.warning_count,
+      "error_count" => result.error_count,
+      "diagnostics" => Enum.map(result.diagnostics, &skill_diagnostic_payload/1)
+    }
+
+    reply(
+      options,
+      payload,
+      [
+        "Skills valid: #{if(result.valid?, do: "yes", else: "no")}",
+        "Total skills: #{result.total}",
+        "Warnings: #{result.warning_count}",
+        "Errors: #{result.error_count}"
+      ] ++
+        Enum.map(result.diagnostics, fn diagnostic ->
+          "  [#{diagnostic.level}] #{diagnostic.code} — #{diagnostic.message}"
+        end)
+    )
   end
 
   def run_command(%{command: :skills_export, options: options}, project_root) do
@@ -111,11 +138,14 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
 
     case Skills.export(target, root, scope: options[:scope]) do
       {:ok, plan} ->
-        {:ok,
-         [
-           "Exported #{plan.target} bundle.",
-           "Output: #{plan.output_dir}"
-         ] ++ Enum.map(plan.instructions, &"  #{&1}")}
+        reply(
+          options,
+          plan_payload(plan),
+          [
+            "Exported #{plan.target} bundle.",
+            "Output: #{plan.output_dir}"
+          ] ++ Enum.map(plan.instructions, &"  #{&1}")
+        )
 
       {:error, :unknown_target} ->
         {:error, "Unknown skill export target: #{target}"}
@@ -143,14 +173,17 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
             lines
           end
 
-        {:ok, lines}
+        reply(options, Map.take(result, [:target, :destination, :agent_destination]), lines)
 
       {:ok, %ControlKeel.Skills.SkillExportPlan{} = plan} ->
-        {:ok,
-         [
-           "Prepared #{plan.target} bundle.",
-           "Output: #{plan.output_dir}"
-         ] ++ Enum.map(plan.instructions, &"  #{&1}")}
+        reply(
+          options,
+          plan_payload(plan),
+          [
+            "Prepared #{plan.target} bundle.",
+            "Output: #{plan.output_dir}"
+          ] ++ Enum.map(plan.instructions, &"  #{&1}")
+        )
 
       {:error, :unknown_target} ->
         {:error, "Unknown skill install target: #{target}"}
@@ -329,8 +362,14 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
 
         if apply_preference do
           case ControlKeel.Project.Binding.put_tool_groups(root, groups) do
+            {:ok, _binding} when format == "json" ->
+              {:ok, output_lines}
+
             {:ok, _binding} ->
               {:ok, output_lines ++ ["", "✓ Tool groups preference saved to project binding"]}
+
+            {:error, error} when format == "json" ->
+              {:error, "Failed to save preference: #{inspect(error)}"}
 
             {:error, error} ->
               {:error, output_lines ++ ["", "✗ Failed to save preference: #{inspect(error)}"]}
@@ -342,6 +381,14 @@ defmodule ControlKeel.CLI.Dispatch.SkillsPluginsHooks do
       _ ->
         {:error, ["Failed to suggest tool groups"]}
     end
+  end
+
+  defp plan_payload(plan) do
+    %{
+      "target" => plan.target,
+      "output" => plan.output_dir,
+      "instructions" => plan.instructions
+    }
   end
 
   # Finds duplicate skill copies and removes user-level copies (always redundant).
