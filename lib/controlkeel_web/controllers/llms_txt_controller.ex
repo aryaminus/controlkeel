@@ -38,6 +38,7 @@ defmodule ControlKeelWeb.LlmsTxtController do
     - `POST /api/v1/findings` — Create a finding
     - `GET /api/v1/proofs` — List proof bundles
     - `GET /api/v1/benchmarks` — List benchmarks
+    - `GET /api/v1/observability/status` — Workspace health, problems and costs
     - `GET /api/v1/skills` — List agent skills
     - `GET /api/v1/memory/search` — Search memory records
     - `POST /api/v1/memory` — Create memory record

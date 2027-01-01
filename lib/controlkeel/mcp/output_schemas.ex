@@ -358,6 +358,30 @@ defmodule ControlKeel.MCP.OutputSchemas do
         "outcome" => %{"type" => "string"}
       }
     },
+    "ck_proof_read" => %{
+      "type" => "object",
+      "properties" => %{
+        "session_id" => %{"type" => "integer"},
+        "proof" => @nullable_object,
+        "proofs" => %{"type" => "array", "items" => %{"type" => "object"}},
+        "total" => %{"type" => "integer"}
+      }
+    },
+    "ck_benchmark_list" => %{
+      "type" => "object",
+      "properties" => %{
+        "suites" => %{"type" => "array", "items" => %{"type" => "object"}},
+        "runs" => %{"type" => "array", "items" => %{"type" => "object"}}
+      }
+    },
+    "ck_benchmark_result_read" => %{
+      "type" => "object",
+      "properties" => %{
+        "run" => %{"type" => "object"},
+        "results" => %{"type" => "array", "items" => %{"type" => "object"}},
+        "total" => %{"type" => "integer"}
+      }
+    },
     "ck_memory_search" => %{
       "type" => "object",
       "properties" => %{

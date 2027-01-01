@@ -9,8 +9,8 @@ defmodule ControlKeel.MCP.Annotations do
   allowlist of state-replacing/irreversible tools. The annotations test enforces the
   invariant that no write-scoped tool (per ProtocolInterop) is ever marked read-only.
 
-  This is intentionally a curated subset — the ~30 tools below are the ones whose
-  read-only nature is unambiguous. Extending coverage to all 56 tools should go through
+  This is intentionally a curated subset — the ~35 tools below are the ones whose
+  read-only nature is unambiguous. Extending coverage to all 58 tools should go through
   a reviewed tool->capability table (tracked as follow-up), not a fragile heuristic.
   """
 
@@ -22,7 +22,8 @@ defmodule ControlKeel.MCP.Annotations do
     ck_git_status ck_review_status ck_memory_search ck_route ck_cost_optimizer
     ck_token_audit ck_result_peek ck_skill_list ck_skill_validate
     ck_worktree_list ck_checkpoint_list ck_load_resources
-    ck_validate ck_mcp_discover ck_skill_load
+    ck_validate ck_mcp_discover ck_skill_load ck_proof_read
+    ck_benchmark_list ck_benchmark_result_read
   )
 
   # Tools not in @read_only but with known read-only modes — conservatively left unclassified

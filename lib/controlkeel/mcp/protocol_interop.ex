@@ -25,6 +25,9 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     "ck_finding" => ["mcp:access", "finding:write"],
     "ck_review_submit" => ["mcp:access", "review:write"],
     "ck_review_status" => ["mcp:access", "review:read"],
+    "ck_proof_read" => ["mcp:access", "proofs:read"],
+    "ck_benchmark_list" => ["mcp:access", "proofs:read"],
+    "ck_benchmark_result_read" => ["mcp:access", "proofs:read"],
     "ck_regression_result" => ["mcp:access", "regression:write"],
     "ck_memory_search" => ["mcp:access", "memory:read"],
     "ck_memory_record" => ["mcp:access", "memory:write"],
@@ -48,14 +51,30 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     ck_delegate
   )
 
+  # These tools check the workspace in their own queries, so a record from
+  # another workspace gets the same answer as a missing one.
+  @own_workspace_tools ~w(ck_proof_read ck_benchmark_list ck_benchmark_result_read)
+
   def handle_mcp_request(request, auth_context) when is_map(request) do
-    Protocol.handle_request(request,
+    request
+    |> put_own_workspace(auth_context)
+    |> Protocol.handle_request(
       tool_names: hosted_tool_names(),
       authorize: fn tool_name, arguments ->
         authorize_hosted_tool_call(auth_context, tool_name, arguments, "mcp")
       end
     )
   end
+
+  defp put_own_workspace(
+         %{"params" => %{"name" => name, "arguments" => %{}}} = request,
+         %{service_account: %ServiceAccount{workspace_id: workspace_id}}
+       )
+       when name in @own_workspace_tools do
+    put_in(request, ["params", "arguments", "workspace_id"], workspace_id)
+  end
+
+  defp put_own_workspace(request, _auth_context), do: request
 
   def hosted_mcp_scopes do
     @hosted_tool_scope_map
@@ -117,7 +136,7 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
          :ok <- refuse_host_access(tool_name, arguments),
          :ok <- verify_resource_access(auth_context, resource_id),
          :ok <- verify_tool_scopes(auth_context.scopes, tool_name, resource_id),
-         :ok <- verify_workspace_scope(auth_context.service_account, arguments),
+         :ok <- verify_workspace_scope(auth_context.service_account, tool_name, arguments),
          :ok <- verify_cyber_access(auth_context.service_account, tool_name, arguments) do
       audit_record(:allowed, auth_context, tool_name, arguments, resource_id, nil)
       :ok
@@ -225,7 +244,7 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
          :ok <- Guardrails.scan(arguments, tool_name),
          :ok <- refuse_host_access(tool_name, arguments),
          :ok <- verify_tool_scopes(auth_context.scopes, tool_name, "a2a"),
-         :ok <- verify_workspace_scope(auth_context.service_account, arguments),
+         :ok <- verify_workspace_scope(auth_context.service_account, tool_name, arguments),
          :ok <- verify_cyber_access(auth_context.service_account, tool_name, arguments) do
       audit_record(:allowed, auth_context, tool_name, arguments, "a2a", nil)
       :ok
@@ -352,7 +371,13 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
     end
   end
 
-  defp verify_workspace_scope(%ServiceAccount{} = service_account, arguments)
+  defp verify_workspace_scope(%ServiceAccount{workspace_id: id}, tool_name, %{
+         "workspace_id" => id
+       })
+       when tool_name in @own_workspace_tools,
+       do: :ok
+
+  defp verify_workspace_scope(%ServiceAccount{} = service_account, _tool_name, arguments)
        when is_map(arguments) do
     with :ok <- maybe_verify_session_workspace(service_account, Map.get(arguments, "session_id")),
          :ok <- maybe_verify_task_workspace(service_account, Map.get(arguments, "task_id")),

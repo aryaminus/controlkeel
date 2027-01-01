@@ -11,6 +11,7 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
     mcp:access
     a2a:access
     context:read
+    proofs:read
     memory:read
     cost:read
     outcome:read

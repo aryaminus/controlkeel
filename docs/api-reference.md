@@ -52,6 +52,7 @@ Service-account scopes:
 - `validate:run`
 - `memory:read`, `memory:write`
 - `budget:read`
+- `cost:read`
 - `audit:read`; `audit:export` for the HTML audit log
 - `service_accounts:read`, `service_accounts:write`
 - `policy_sets:read`, `policy_sets:write`
@@ -62,7 +63,7 @@ Most of these names are plural. Hosted MCP uses its own, such as `finding:write`
 
 A service account needs the matching scope for every read, including lists:
 `sessions:read` (sessions, context, improvement), `findings:read`, `proofs:read`
-(proofs and benchmark results), `budget:read`, and `memory:read`. Starting or
+(proofs and benchmark results), `budget:read`, `cost:read`, and `memory:read`. Starting or
 importing a benchmark run needs `tasks:execute`, and validating against a session
 needs `validate:run`. A service account can only create or rotate accounts whose
 scopes it holds itself, and cannot skip the budget check when claiming a task.
@@ -82,12 +83,25 @@ Endpoints:
 - Governance: `POST /api/v1/validate`, `GET /api/v1/findings`, `POST /api/v1/findings`, `POST /api/v1/findings/:id/action`, `POST /api/v1/release/readiness`, `POST /api/v1/governance/install/github`
 - Proof and memory: `GET /api/v1/proofs`, `GET /api/v1/proofs/:id`, `GET /api/v1/proof/:task_id`, `GET /api/v1/memory/search`, `POST /api/v1/memory`, `DELETE /api/v1/memory/:id`
 - Benchmarks: `GET /api/v1/benchmarks`, `POST /api/v1/benchmarks/runs`, `GET /api/v1/benchmarks/runs/:id`, `POST /api/v1/benchmarks/runs/:id/import`, `GET /api/v1/benchmarks/runs/:id/export`, `GET /api/v1/benchmarks/runs/:id/compare`
+- Observability (read-only): `GET /api/v1/observability/status`, `GET /api/v1/observability/loop`, `GET /api/v1/observability/problems`, `GET /api/v1/observability/costs`, `GET /api/v1/observability/compare`, `GET /api/v1/observability/imports`, `GET /api/v1/observability/trends`, `GET /api/v1/observability/regressions`, `GET /api/v1/observability/recommendations`, `GET /api/v1/observability/evals`, `GET /api/v1/observability/evals/saved`, `GET /api/v1/observability/benchmarks/drafts`, `GET /api/v1/observability/benchmarks/scenarios`, `GET /api/v1/observability/benchmarks/history`, `GET /api/v1/observability/promotions`, `GET /api/v1/observability/memory-quality`, `GET /api/v1/observability/sessions/:id`, `GET /api/v1/observability/sessions/:id/timeline`, `GET /api/v1/observability/sessions/:id/memory`, `GET /api/v1/observability/sessions/:id/export`
 - Budget and routing: `GET /api/v1/budget`, `POST /api/v1/route-agent`, `GET /api/v1/agents`
 - Context and improvement: `GET /api/v1/domains`, `POST /api/v1/bootstrap`, `GET /api/v1/context`, `POST /api/v1/context`, `GET /api/v1/improvement`, `GET /api/v1/sessions/:id/audit-log`, `GET /api/v1/sessions/:id/graph`, `POST /api/v1/sessions/:id/execute`
 - Workspace operations: `GET /api/v1/workspaces/:id/service-accounts`, `POST /api/v1/workspaces/:id/service-accounts`, `GET /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets`, `POST /api/v1/workspaces/:id/policy-sets/:policy_set_id/apply`, `GET /api/v1/workspaces/:id/webhooks`, `POST /api/v1/workspaces/:id/webhooks`, `GET /api/v1/workspaces/:id/tool-policy`, `PUT /api/v1/workspaces/:id/tool-policy`
 - NHI lifecycle: `POST /api/v1/service-accounts/:id/rotate`, `DELETE /api/v1/service-accounts/:id`, `GET /api/v1/service-accounts/:id/events`, `POST /api/v1/webhooks/:id/replay`
 - Providers: `GET /api/v1/providers`, `GET /api/v1/providers/status`, `POST /api/v1/providers/default`
 - Skills: `GET /api/v1/skills`, `GET /api/v1/skills/targets`, `POST /api/v1/skills/export`, `POST /api/v1/skills/install`, `GET /api/v1/skills/token-audit`, `POST /api/v1/skills/token-audit`, `POST /api/v1/skills/prune-duplicates`, `GET /api/v1/skills/download-bundle`, `GET /api/v1/skills/:name`
+
+The observability endpoints return the same JSON as the matching `controlkeel obs` command. They cover the caller's own workspace, and secrets are redacted. `status` is the workspace overview. `recommendations` and `loop` leave out the audit of local rule and skill files. A session in another workspace returns 404, like one that does not exist.
+
+| Endpoints under `/api/v1/observability` | Scope |
+| --- | --- |
+| `status`, `loop`, `trends`, `recommendations`, `imports`, `sessions/:id` and its `timeline` and `export` | `sessions:read` |
+| `problems`, `evals`, `evals/saved` | `findings:read` |
+| `costs`, `compare` | `cost:read` |
+| `regressions`, `promotions`, `benchmarks/*` | `proofs:read` |
+| `memory-quality`, `sessions/:id/memory` | `memory:read` |
+
+Lists take `limit`, up to 100 (20 for `status`, `loop` and `recommendations`). `trends` takes `days` up to 90 and `regressions` up to 365. `costs` and `compare` take `by`: `model`, `tool`, `source` or `provider`. `memory-quality` takes `stale_days`.
 
 The audit log takes `format=json`, `csv` or `html`. If you need a PDF, print the HTML from a browser.
 

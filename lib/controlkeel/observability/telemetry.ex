@@ -1,6 +1,7 @@
 defmodule ControlKeel.Observability.Telemetry do
   @moduledoc false
 
+  alias ControlKeel.Cloud.Redactor
   alias ControlKeel.Observability
   alias ControlKeel.Observability.ImportedEnvelope
   alias ControlKeel.Repo
@@ -11,6 +12,7 @@ defmodule ControlKeel.Observability.Telemetry do
 
   def schema_version, do: @schema_version
 
+  @doc "Pass `redact: true` to remove secrets before the envelope is fingerprinted."
   def export_session(session_id, opts \\ []) do
     with {:ok, run} <- Observability.session_run(session_id) do
       problems =
@@ -18,7 +20,9 @@ defmodule ControlKeel.Observability.Telemetry do
         |> problems_opts(opts)
         |> Observability.problems()
 
-      {:ok, envelope(run, problems, opts)}
+      if Keyword.get(opts, :redact, false),
+        do: {:ok, envelope(Redactor.redact_value(run), Redactor.redact_value(problems), opts)},
+        else: {:ok, envelope(run, problems, opts)}
     end
   end
 
