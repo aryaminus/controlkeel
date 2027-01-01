@@ -773,7 +773,7 @@ defmodule ControlKeel.Observability do
     scenarios = observability_benchmark_scenarios(Keyword.put(scoped_opts, :limit, 10))
     history = observability_benchmark_history(Keyword.put(scoped_opts, :limit, 10))
     promotions = promotion_candidates(Keyword.put(scoped_opts, :limit, 10))
-    recommendations_report = recommendations(scoped_opts)
+    recommendations_report = recommendations(Keyword.take(opts, [:project_root]) ++ scoped_opts)
 
     blockers = loop_status_blockers(overview, problems_report, drafts, history, promotions)
 
@@ -814,9 +814,10 @@ defmodule ControlKeel.Observability do
     }
   end
 
+  @doc "Pass `project_root: nil` to leave out the audit of local rule and skill files."
   def recommendations(opts \\ []) do
     overview = workspace_overview(opts)
-    workspace_id = overview.workspace.id
+    workspace_id = Keyword.get(opts, :workspace_id) || overview.workspace.id
     scoped_opts = if workspace_id, do: [workspace_id: workspace_id], else: []
     problems = problems(Keyword.put(scoped_opts, :limit, 5))
     costs = costs(scoped_opts)
@@ -3183,6 +3184,8 @@ defmodule ControlKeel.Observability do
         ]
     end)
   end
+
+  defp add_token_overhead_actions(actions, nil), do: actions
 
   defp add_token_overhead_actions(actions, project_root) do
     audit_result = CkTokenAudit.call(%{"mode" => "full", "project_root" => project_root})
