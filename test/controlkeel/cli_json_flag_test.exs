@@ -418,4 +418,13 @@ defmodule ControlKeel.CLI.JsonFlagTest do
       assert Keyword.get(parsed.options, :json) == true
     end
   end
+
+  test "login reads its server from the parsed flags" do
+    {:ok, parsed} = CLI.parse(["login", "--server", "http://127.0.0.1:1"])
+
+    assert {:error, message} =
+             ControlKeel.CLI.Dispatch.Login.run_command(parsed, System.tmp_dir!())
+
+    assert inspect(message) =~ "device_authorization_failed"
+  end
 end

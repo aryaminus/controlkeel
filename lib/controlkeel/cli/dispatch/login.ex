@@ -21,7 +21,7 @@ defmodule ControlKeel.CLI.Dispatch.Login do
   @grant_type "urn:ietf:params:oauth:grant-type:device_code"
 
   def run_command(%{command: :login, options: options}, _project_root) do
-    server = normalize_server(Map.get(options, :server) || default_server())
+    server = normalize_server(options[:server] || default_server())
 
     case start_device(server) do
       {:ok, payload} ->
