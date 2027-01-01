@@ -48,6 +48,21 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert vscode |> File.read!() =~ "controlkeel"
   end
 
+  test "hooks from before files were recorded are updated, and a copy stays", %{root: root} do
+    old = "#!/usr/bin/env sh\n# ControlKeel, edited by me\n"
+    gate = write!(root, ".claude/hooks/pre-tool-use-bash.sh", old)
+    mine = write!(root, ".claude/hooks/stop.sh", "#!/bin/sh\necho mine\n")
+
+    for _ <- 1..2 do
+      assert {:ok, _} = Skills.install("claude-standalone", root, scope: "project")
+      assert File.read!(gate) =~ "permissionDecision"
+      assert File.read!(gate <> ".old") == old
+      assert File.read!(mine) == "#!/bin/sh\necho mine\n"
+    end
+
+    refute File.exists?(mine <> ".old")
+  end
+
   test "a skill dropped from a release leaves, unless it was edited", %{root: root} do
     assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
     dropped = write!(root, ".cursor-plugin/skills/dropped/SKILL.md", "old\n")

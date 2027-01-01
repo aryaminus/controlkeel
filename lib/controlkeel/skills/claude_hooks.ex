@@ -50,7 +50,8 @@ defmodule ControlKeel.Skills.ClaudeHooks do
     end)
   end
 
-  defp ck_generated?(contents) do
+  @doc "Whether the contents are a hook script that ControlKeel wrote."
+  def ck_generated?(contents) do
     String.starts_with?(contents, "#!/usr/bin/env sh") and
       Regex.match?(~r/ControlKeel|ck_context|ck_validate|ck_bin\(\)/, contents)
   end

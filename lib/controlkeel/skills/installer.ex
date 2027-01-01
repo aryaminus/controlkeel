@@ -3,6 +3,7 @@ defmodule ControlKeel.Skills.Installer do
 
   alias ControlKeel.Project.Binding
   alias ControlKeel.Skills.Exporter
+  alias ControlKeel.Skills.ClaudeHooks
   alias ControlKeel.Skills.InstalledFiles
   alias ControlKeel.Skills.Registry
   alias ControlKeel.Skills.SkillTarget
@@ -452,7 +453,7 @@ defmodule ControlKeel.Skills.Installer do
       copy_tree_contents(hooks_src, hooks_dst)
     end
 
-    ControlKeel.Skills.ClaudeHooks.remove_retired_hooks(hooks_dst)
+    ClaudeHooks.remove_retired_hooks(hooks_dst)
 
     settings_path = Path.join(base, "settings.json")
     merge_claude_settings(settings_path, Exporter.claude_manual_settings())
@@ -1216,7 +1217,7 @@ defmodule ControlKeel.Skills.Installer do
       end)
       |> List.flatten()
 
-    Enum.uniq(current ++ ControlKeel.Skills.ClaudeHooks.retired_hooks())
+    Enum.uniq(current ++ ClaudeHooks.retired_hooks())
   end
 
   defp copy_skills(skills, destination_root) do
@@ -1439,12 +1440,25 @@ defmodule ControlKeel.Skills.Installer do
 
   defp copy_file(source, destination, installed) do
     if not File.exists?(destination) or InstalledFiles.unchanged?(installed, destination) or
-         ck_named?(source) do
+         ck_named?(source) or old_hook?(source, destination) do
       File.mkdir_p!(Path.dirname(destination))
       File.cp!(source, destination)
       InstalledFiles.record(installed, destination)
     else
       installed
+    end
+  end
+
+  # A hook script from before files were recorded, or recorded by another project,
+  # would otherwise never be updated. The user may have edited it, so a copy stays.
+  defp old_hook?(source, destination) do
+    contents = File.read!(destination)
+
+    if Path.extname(destination) == ".sh" and ClaudeHooks.ck_generated?(contents) do
+      if contents != File.read!(source), do: File.cp!(destination, destination <> ".old")
+      true
+    else
+      false
     end
   end
 
