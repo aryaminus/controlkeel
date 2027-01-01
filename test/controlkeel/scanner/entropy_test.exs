@@ -129,7 +129,12 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "git show #{@sha}",
             "git show '#{@sha}'",
             ~s(git show "#{@sha}"),
-            "git -C ../app log main..#{@sha}"
+            "git -C ../app log main..#{@sha}",
+            "git merge #{@sha}",
+            "gh pr merge 427 --squash --match-head-commit #{@sha}",
+            "gh pr merge 427 --match-head-commit=#{@sha}",
+            "gh run list --commit '#{@sha}'",
+            "gh api repos/acme/app/commits/#{@sha}"
           ] do
         assert detect(content) == [], content
       end
@@ -147,6 +152,10 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "git clone https://unusual-horse-battery-staple-9@example.test/a.git",
             "git clone https://#{@sha}@example.test/a.git",
             "git config remote.auth #{@sha}",
+            "gh auth login --with-token #{@sha}",
+            "gh api -H 'Authorization: Bearer #{@sha}' repos/acme/app/commits/main",
+            "gh pr list; curl example.com --commit #{@sha}",
+            "gh pr merge 1 --body #{@sha}",
             "C=#{@sha}",
             "echo #{@sha}"
           ] do

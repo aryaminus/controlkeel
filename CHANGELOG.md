@@ -15,6 +15,7 @@ Fixes since 0.4.57:
 
 - The OpenCode plugin loads in OpenCode 2, stops blocked shell commands, and project installs write the `opencode.json` that OpenCode reads
 - The Pi npm package loads again, and `attach pi` writes `.pi/prompts`
+- Commit IDs given to `gh` or `git merge`, and placeholders such as `"<client-secret>"`, are no longer reported as secrets
 - Clients that ask for a newer MCP version get the newest one ControlKeel supports, not the oldest
 - Starting Claude Code no longer passes on the packaged app's settings (#426)
 - A moved project keeps its session; ControlKeel prints the `attach` commands to rerun (#424)
