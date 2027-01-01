@@ -428,6 +428,7 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
          "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
          "Scopes: #{Enum.join(ControlKeel.Platform.ServiceAccount.scope_list(account), ", ")}",
          "Token: #{token}"
+         | expiry_lines(account)
        ]}
     else
       {:error, {:missing_option, option}} ->
@@ -486,6 +487,7 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
          "Rotated service account ##{account.id}. Audit event recorded.",
          "OAuth client id: #{ProtocolAccess.oauth_client_id(account)}",
          "Token: #{token}"
+         | expiry_lines(account)
        ]}
     else
       {:error, :invalid_id} ->
@@ -887,5 +889,14 @@ defmodule ControlKeel.CLI.Dispatch.CloudSelfhost do
       nil -> {:error, "Workspace not found."}
       workspace -> {:ok, workspace.org_id}
     end
+  end
+
+  defp expiry_lines(account) do
+    for {label, at} <- [
+          {"Expires", account.expires_at},
+          {"Old token works until", account.previous_token_expires_at}
+        ],
+        at != nil,
+        do: "#{label}: #{DateTime.to_iso8601(at)}"
   end
 end

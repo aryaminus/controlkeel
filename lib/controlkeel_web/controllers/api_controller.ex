@@ -2278,6 +2278,8 @@ defmodule ControlKeelWeb.ApiController do
       expires_at: account.expires_at,
       expired: ControlKeel.Platform.ServiceAccount.expired?(account),
       rotated_at: account.rotated_at,
+      previous_token_expires_at: account.previous_token_expires_at,
+      dormant: ControlKeel.Platform.ServiceAccount.dormant?(account),
       inserted_at: account.inserted_at
     }
   end

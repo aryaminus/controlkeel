@@ -34,11 +34,8 @@ defmodule ControlKeelWeb.OAuthController do
           "Only client_credentials is supported."
         )
 
-      {:error, :missing_client} ->
-        oauth_error(conn, :unauthorized, "invalid_client", "Client credentials are required.")
-
-      {:error, :unauthorized} ->
-        oauth_error(conn, :unauthorized, "invalid_client", "Client credentials are invalid.")
+      {:error, reason} when reason in [:missing_client, :unauthorized] ->
+        invalid_client(conn, reason)
 
       {:error, :invalid_scope} ->
         oauth_error(conn, :bad_request, "invalid_scope", "Requested scopes are not allowed.")
@@ -47,6 +44,26 @@ defmodule ControlKeelWeb.OAuthController do
         oauth_error(conn, :bad_request, "invalid_target", "Requested resource is not supported.")
     end
   end
+
+  # An unknown, expired or foreign token also answers 200, as RFC 7009 asks.
+  def revoke(conn, params) do
+    with {:ok, client_id, client_secret} <- client_credentials(conn, params),
+         {:ok, service_account} <- ProtocolAccess.authenticate_client(client_id, client_secret),
+         %{"token" => token} when is_binary(token) and token != "" <- params do
+      :ok = ProtocolAccess.revoke_access_token(service_account, token)
+
+      conn |> put_resp_header("cache-control", "no-store") |> json(%{})
+    else
+      {:error, reason} -> invalid_client(conn, reason)
+      _ -> oauth_error(conn, :bad_request, "invalid_request", "The token is required.")
+    end
+  end
+
+  defp invalid_client(conn, :missing_client),
+    do: oauth_error(conn, :unauthorized, "invalid_client", "Client credentials are required.")
+
+  defp invalid_client(conn, _reason),
+    do: oauth_error(conn, :unauthorized, "invalid_client", "Client credentials are invalid.")
 
   defp require_grant_type(%{"grant_type" => "client_credentials"}), do: :ok
   defp require_grant_type(_params), do: {:error, :unsupported_grant_type}

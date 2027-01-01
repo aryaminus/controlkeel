@@ -81,6 +81,38 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
     end
   end
 
+  describe "oauth token revocation" do
+    test "a revoked access token is refused at once", %{conn: conn} do
+      %{service_account: account, token: secret} =
+        service_account_fixture(%{workspace_id: workspace_fixture().id, scopes: "mcp:access"})
+
+      client = %{client_id: ProtocolAccess.oauth_client_id(account), client_secret: secret}
+      {:ok, token, _} = ProtocolAccess.issue_access_token(account, ["mcp:access"], "mcp")
+
+      initialize = fn ->
+        build_conn()
+        |> put_req_header("authorization", "Bearer #{token}")
+        |> post("/mcp", %{jsonrpc: "2.0", id: 1, method: "initialize"})
+      end
+
+      wrong = %{client | client_secret: "wrong"}
+      assert conn |> post("/oauth/revoke", Map.put(wrong, :token, token)) |> json_response(401)
+      assert build_conn() |> post("/oauth/revoke", %{token: token}) |> json_response(401)
+      assert build_conn() |> post("/oauth/revoke", client) |> json_response(400)
+      assert json_response(initialize.(), 200)
+
+      assert build_conn()
+             |> post("/oauth/revoke", Map.put(client, :token, token))
+             |> json_response(200)
+
+      assert build_conn()
+             |> post("/oauth/revoke", Map.put(client, :token, "x"))
+             |> json_response(200)
+
+      assert json_response(initialize.(), 401)
+    end
+  end
+
   describe "hosted MCP" do
     test "serves protected-resource metadata and auth-server metadata", %{conn: conn} do
       conn = get(conn, "/.well-known/oauth-protected-resource/mcp")

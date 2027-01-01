@@ -84,7 +84,8 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
         "scopes" => scopes,
         "aud" => resource.audience,
         "resource" => resource.id,
-        "sa_ver" => token_version(service_account)
+        "sa_ver" => service_account |> signed_in_hash() |> token_version(),
+        "jti" => 16 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
       }
 
       {:ok, Phoenix.Token.sign(Endpoint, @token_salt, claims), resource}
@@ -97,6 +98,7 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
          {:ok, claims} <-
            Phoenix.Token.verify(Endpoint, @token_salt, token, max_age: token_ttl_seconds()),
          {:ok, service_account} <- verify_active_service_account(claims),
+         :ok <- verify_not_revoked(claims),
          :ok <- verify_audience(claims, resource),
          :ok <- verify_scope_membership(claims, required_scopes) do
       {:ok,
@@ -109,6 +111,27 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
        }}
     else
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc """
+  Revokes one access token of `service_account` before it expires. Any other
+  token is left alone; the answer is the same, so it reveals nothing.
+  """
+  def revoke_access_token(%ServiceAccount{id: id} = service_account, token)
+      when is_binary(token) do
+    ttl = token_ttl_seconds()
+
+    case Phoenix.Token.verify(Endpoint, @token_salt, token, max_age: ttl) do
+      {:ok, %{"service_account_id" => ^id, "jti" => jti}} when is_binary(jti) ->
+        Platform.revoke_access_token(
+          service_account,
+          jti,
+          DateTime.add(DateTime.utc_now(), ttl, :second)
+        )
+
+      _ ->
+        :ok
     end
   end
 
@@ -128,6 +151,11 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
     %{
       "issuer" => issuer(),
       "token_endpoint" => Endpoint.url() <> "/oauth/token",
+      "revocation_endpoint" => Endpoint.url() <> "/oauth/revoke",
+      "revocation_endpoint_auth_methods_supported" => [
+        "client_secret_basic",
+        "client_secret_post"
+      ],
       "grant_types_supported" => ["client_credentials"],
       "token_endpoint_auth_methods_supported" => ["client_secret_basic", "client_secret_post"],
       "scopes_supported" => @protocol_scopes
@@ -228,7 +256,19 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
 
   defp verify_active_service_account(_claims), do: {:error, :unauthorized}
 
-  defp token_version(%ServiceAccount{token_hash: hash}) when is_binary(hash) do
+  defp verify_not_revoked(%{"jti" => jti}) when is_binary(jti) do
+    if Platform.access_token_revoked?(jti), do: {:error, :unauthorized}, else: :ok
+  end
+
+  defp verify_not_revoked(_claims), do: {:error, :unauthorized}
+
+  # An access token obtained with a replaced secret stops working with that secret.
+  defp signed_in_hash(%ServiceAccount{superseded_token: true} = account),
+    do: account.previous_token_hash
+
+  defp signed_in_hash(%ServiceAccount{} = account), do: account.token_hash
+
+  defp token_version(hash) when is_binary(hash) do
     :crypto.hash(:sha256, hash) |> Base.url_encode64(padding: false)
   end
 
@@ -236,8 +276,9 @@ defmodule ControlKeel.Mcp.ProtocolAccess do
 
   defp token_version_matches?(%{"sa_ver" => claimed}, %ServiceAccount{} = account)
        when is_binary(claimed) do
-    expected = token_version(account)
-    byte_size(claimed) == byte_size(expected) and Plug.Crypto.secure_compare(claimed, expected)
+    Plug.Crypto.secure_compare(claimed, token_version(account.token_hash)) or
+      (ServiceAccount.previous_token_valid?(account) and
+         Plug.Crypto.secure_compare(claimed, token_version(account.previous_token_hash)))
   end
 
   defp token_version_matches?(_claims, _account), do: false

@@ -67,6 +67,14 @@ importing a benchmark run needs `tasks:execute`, and validating against a sessio
 needs `validate:run`. A service account can only create or rotate accounts whose
 scopes it holds itself, and cannot skip the budget check when claiming a task.
 
+`POST /api/v1/workspaces/:id/service-accounts` takes an optional `expires_in_days`
+(1 to 36500) or `expires_at` (ISO 8601). Without one, the server's default lifetime
+applies; an expiry past the server's maximum gets `422`. Rotating keeps the expiry, or
+shortens it to those limits. If the server allows a rotation overlap, the response's
+`previous_token_expires_at` says how long the old token still works; that token can't
+create or rotate accounts. `dormant` marks accounts that have not been used for a long
+time. See [self-hosting.md](self-hosting.md#service-account-lifetimes) for the settings.
+
 Endpoints:
 
 - Sessions and tasks: `GET /api/v1/sessions`, `POST /api/v1/sessions`, `GET /api/v1/sessions/:id`, `POST /api/v1/sessions/:id/run`, `POST /api/v1/sessions/:session_id/tasks`, `PATCH /api/v1/tasks/:id`, `POST /api/v1/tasks/:id/run`, `POST /api/v1/tasks/:id/complete`, `POST /api/v1/tasks/:id/pause`, `POST /api/v1/tasks/:id/resume`, `POST /api/v1/tasks/:id/claim`, `POST /api/v1/tasks/:id/heartbeat`, `POST /api/v1/tasks/:id/checks`, `POST /api/v1/tasks/:id/report`
@@ -93,10 +101,15 @@ Hosted protocol endpoints:
 - `GET /.well-known/agent-card.json`
 - `GET /.well-known/agent.json`
 - `POST /oauth/token`
+- `POST /oauth/revoke`
 - `POST /device_authorization`
 - `POST /oauth/device_token`
 - `GET /mcp`, `POST /mcp`, `DELETE /mcp`
 - `POST /a2a`
+
+`POST /oauth/revoke` ends one access token before it expires. Send the account's
+`client_id` and `client_secret` as for `/oauth/token`, and the access token as `token`.
+It answers `200` for any token, but only revokes one that belongs to that account.
 
 Provider proxy endpoints:
 

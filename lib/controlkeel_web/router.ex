@@ -75,6 +75,8 @@ defmodule ControlKeelWeb.Router do
     get "/.well-known/agent-card.json", ProtocolController, :a2a_card
     get "/.well-known/agent.json", ProtocolController, :a2a_card
     post "/oauth/token", OAuthController, :token
+    # RFC 7009 token revocation.
+    post "/oauth/revoke", OAuthController, :revoke
     # RFC 8628 device authorization grant (CLI sign-in).
     post "/device_authorization", DeviceAuthController, :authorize
     post "/oauth/device_token", DeviceAuthController, :token

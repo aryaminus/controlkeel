@@ -247,6 +247,7 @@ ControlKeel now exposes both local stdio MCP and hosted interop surfaces.
   - `GET /.well-known/oauth-protected-resource`
   - `GET /.well-known/oauth-authorization-server`
 - token exchange: `POST /oauth/token`
+- token revocation: `POST /oauth/revoke`
 - auth model: short-lived bearer tokens minted from workspace service accounts
 - transport model: JSON responses. The server issues an optional `Mcp-Session-Id`; clients that don't send it still work.
 

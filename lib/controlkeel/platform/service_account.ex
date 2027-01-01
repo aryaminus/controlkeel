@@ -9,7 +9,13 @@ defmodule ControlKeel.Platform.ServiceAccount do
 
   schema "service_accounts" do
     field :name, :string
-    field :token_hash, :string
+    field :token_hash, :string, redact: true
+    # The token replaced by the last rotation, while it still works. Not cast:
+    # the API passes client params to `changeset/2`.
+    field :previous_token_hash, :string, redact: true
+    field :previous_token_expires_at, :utc_datetime
+    # Set when this request signed in with the previous token.
+    field :superseded_token, :boolean, virtual: true, default: false
     field :scopes, :map, default: %{"values" => []}
     field :status, :string, default: "active"
     field :last_used_at, :utc_datetime
@@ -92,6 +98,31 @@ defmodule ControlKeel.Platform.ServiceAccount do
   instead of `active?/1`, which ignores expiry.
   """
   def usable?(%__MODULE__{} = account), do: active?(account) and not expired?(account)
+
+  @doc "True while the token replaced by the last rotation still works."
+  def previous_token_valid?(%__MODULE__{previous_token_hash: hash, previous_token_expires_at: at})
+      when is_binary(hash) and not is_nil(at),
+      do: DateTime.after?(at, DateTime.utc_now())
+
+  def previous_token_valid?(%__MODULE__{}), do: false
+
+  @doc "Days without use after which an account counts as dormant."
+  def dormant_days,
+    do:
+      :controlkeel |> Application.get_env(:service_accounts, []) |> Keyword.get(:dormant_days, 90)
+
+  @doc """
+  True when the account has not been used for `dormant_days/0`. Creating it or
+  rotating its token counts as use.
+  """
+  def dormant?(%__MODULE__{} = account) do
+    last_active =
+      [account.last_used_at, account.rotated_at, account.inserted_at]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.max(DateTime, fn -> nil end)
+
+    last_active != nil and DateTime.diff(DateTime.utc_now(), last_active, :day) >= dormant_days()
+  end
 
   defp normalize_scopes(attrs) when is_map(attrs) do
     case Map.get(attrs, "scopes") do
