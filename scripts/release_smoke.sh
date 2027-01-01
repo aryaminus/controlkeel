@@ -80,6 +80,21 @@ assert isinstance(data.get("skills"), list) and data["skills"], "skills list emp
 print("skills list smoke ok")
 PY
 
+# A command must end when nobody reads its output (`controlkeel status | head`).
+python3 - "$BINARY" <<'PY'
+import os
+import subprocess
+import sys
+
+reader, writer = os.pipe()
+os.close(reader)
+try:
+    subprocess.run([sys.argv[1], "skills", "list"], stdout=writer, stderr=subprocess.DEVNULL, timeout=60)
+except subprocess.TimeoutExpired:
+    sys.exit("the command hangs when its output is closed")
+print("closed output smoke ok")
+PY
+
 # Export must produce the codex hook manifest and it must parse as JSON.
 SMOKE_PROJECT="$TMP_DIR/smoke-project"
 mkdir -p "$SMOKE_PROJECT"
