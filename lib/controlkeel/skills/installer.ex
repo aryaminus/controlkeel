@@ -1439,12 +1439,31 @@ defmodule ControlKeel.Skills.Installer do
 
   defp copy_file(source, destination, installed) do
     if not File.exists?(destination) or InstalledFiles.unchanged?(installed, destination) or
-         ck_named?(source) do
+         ck_named?(source) or old_hook?(source, destination, installed) do
       File.mkdir_p!(Path.dirname(destination))
       File.cp!(source, destination)
       InstalledFiles.record(installed, destination)
     else
       installed
+    end
+  end
+
+  # A hook script from before files were recorded, or recorded by another project,
+  # would otherwise never be updated. Only ControlKeel's define `ck_bin()`. The
+  # user may have edited it, so a copy stays. Once recorded, an edited one is kept.
+  defp old_hook?(source, destination, installed) do
+    with ".sh" <- Path.extname(destination),
+         false <- is_map_key(installed, Path.expand(destination)),
+         {:ok, contents} <- File.read(destination),
+         true <- contents =~ ~r/^ck_bin\(\) \{$/m do
+      if contents != File.read!(source) do
+        id = :sha256 |> :crypto.hash(contents) |> Base.encode16(case: :lower) |> binary_part(0, 8)
+        File.cp!(destination, "#{destination}.old-#{id}")
+      end
+
+      true
+    else
+      _ -> false
     end
   end
 

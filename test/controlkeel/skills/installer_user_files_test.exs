@@ -48,6 +48,28 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert vscode |> File.read!() =~ "controlkeel"
   end
 
+  test "hooks from before files were recorded are updated, and a copy stays", %{root: root} do
+    old = "#!/usr/bin/env sh\nck_bin() {\n  echo old\n}\n"
+    own = "#!/usr/bin/env sh\n# Works with ControlKeel\nck_validate_wrapper\n"
+    gate = write!(root, ".claude/hooks/pre-tool-use-bash.sh", old)
+    mine = write!(root, ".claude/hooks/stop.sh", own)
+    File.mkdir_p!(Path.join(root, ".claude/hooks/pre-tool-use-write.sh"))
+    copies = fn -> root |> Path.join(".claude/hooks/*.old-*") |> Path.wildcard() end
+
+    assert {:ok, _} = Skills.install("claude-standalone", root, scope: "project")
+    assert File.read!(gate) =~ "permissionDecision"
+    assert [copy] = copies.()
+    assert File.read!(copy) == old
+    assert File.read!(mine) == own
+
+    # Now that it is recorded, an edit counts as the user's.
+    edited = File.read!(gate) <> "# edited\n"
+    File.write!(gate, edited)
+    assert {:ok, _} = Skills.install("claude-standalone", root, scope: "project")
+    assert File.read!(gate) == edited
+    assert copies.() == [copy]
+  end
+
   test "a skill dropped from a release leaves, unless it was edited", %{root: root} do
     assert {:ok, _} = Skills.install("cursor-native", root, scope: "project")
     dropped = write!(root, ".cursor-plugin/skills/dropped/SKILL.md", "old\n")
