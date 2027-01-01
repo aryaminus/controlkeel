@@ -150,7 +150,7 @@ defmodule ControlKeel.Scanner.Entropy do
   defp github_revision?(content, candidate) do
     with [_, sha] <- Regex.run(~r/(?:^|[\/=])([0-9a-f]{40})$/, candidate) do
       Regex.match?(
-        ~r/\bgh\s(?:[^\n;|&]*\s)?(?:--(?:match-head-commit|commit)[\s=]["']?|api\s[^\n;|&]*\/commits\/)#{sha}(?![0-9A-Za-z@])/,
+        ~r/\bgh\s(?:[^\n;|&]*\s)?(?:--(?:match-head-commit|commit)(?:\s+|=)["']?|api\s[^\n;|&]*\/commits\/)#{sha}(?![0-9A-Za-z@])/,
         content
       ) and not credential_value?(content, candidate)
     else

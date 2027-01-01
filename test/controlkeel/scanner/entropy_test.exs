@@ -133,6 +133,7 @@ defmodule ControlKeel.Scanner.EntropyTest do
             "git merge #{@sha}",
             "gh pr merge 427 --squash --match-head-commit #{@sha}",
             "gh pr merge 427 --match-head-commit=#{@sha}",
+            "gh pr merge 427 --match-head-commit  #{@sha}",
             "gh run list --commit '#{@sha}'",
             "gh api repos/acme/app/commits/#{@sha}"
           ] do
