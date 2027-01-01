@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.5 — 2027-01-01
+
+### What's changed
+
+- feat: service account lifecycle, evidence reads, CLI audiences and workspace ownership (#433)
+
 ## v0.5.4 — 2027-01-01
 
 ### What's changed
