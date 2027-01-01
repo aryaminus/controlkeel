@@ -11,6 +11,8 @@ defmodule ControlKeel.MCP.Protocol do
   alias ControlKeel.MCP.ToolGroups
 
   alias ControlKeel.MCP.Tools.{
+    CkBenchmarkList,
+    CkBenchmarkResultRead,
     CkBudget,
     CkContext,
     CkContextPack,
@@ -34,6 +36,7 @@ defmodule ControlKeel.MCP.Protocol do
     CkMemorySearch,
     CkMcpDiscover,
     CkObservability,
+    CkProofRead,
     CkSkillEvolution,
     CkReviewFeedback,
     CkRegressionResult,
@@ -331,6 +334,9 @@ defmodule ControlKeel.MCP.Protocol do
         ck_git_commit_tool(),
         ck_git_status_tool(),
         ck_finding_tool(),
+        ck_proof_read_tool(),
+        ck_benchmark_list_tool(),
+        ck_benchmark_result_read_tool(),
         ck_review_submit_tool(),
         ck_review_status_tool(),
         ck_review_feedback_tool(),
@@ -515,6 +521,12 @@ defmodule ControlKeel.MCP.Protocol do
   defp do_dispatch_tool("ck_git_commit", arguments), do: CkGitCommit.call(arguments)
   defp do_dispatch_tool("ck_git_status", arguments), do: CkGitStatus.call(arguments)
   defp do_dispatch_tool("ck_finding", arguments), do: CkFinding.call(arguments)
+  defp do_dispatch_tool("ck_proof_read", arguments), do: CkProofRead.call(arguments)
+  defp do_dispatch_tool("ck_benchmark_list", arguments), do: CkBenchmarkList.call(arguments)
+
+  defp do_dispatch_tool("ck_benchmark_result_read", arguments),
+    do: CkBenchmarkResultRead.call(arguments)
+
   defp do_dispatch_tool("ck_review_submit", arguments), do: CkReviewSubmit.call(arguments)
   defp do_dispatch_tool("ck_review_status", arguments), do: CkReviewStatus.call(arguments)
   defp do_dispatch_tool("ck_review_feedback", arguments), do: CkReviewFeedback.call(arguments)
@@ -1049,6 +1061,90 @@ defmodule ControlKeel.MCP.Protocol do
           "reason" => %{
             "type" => "string",
             "description" => "Reason recorded on the finding(s) when dismissing."
+          }
+        }
+      }
+    }
+  end
+
+  def ck_proof_read_tool do
+    %{
+      "name" => "ck_proof_read",
+      "description" =>
+        "Read proof bundles from one session: verification score, checks, findings and deploy readiness. Read-only. " <>
+          "Pass proof_id for one proof, or task_id for that task's latest proof. " <>
+          "With neither, it lists the latest proof of each task without the bundles. " <>
+          "Proofs are created when a task is completed; no tool creates one directly.",
+      "inputSchema" => %{
+        "type" => "object",
+        "required" => [],
+        "properties" => %{
+          "session_id" => %{
+            "type" => ["integer", "string"],
+            "description" => "Session the proof belongs to. Defaults to the active session."
+          },
+          "task_id" => %{
+            "type" => ["integer", "string"],
+            "description" => "Return this task's latest proof."
+          },
+          "proof_id" => %{
+            "type" => ["integer", "string"],
+            "description" => "Return this proof."
+          },
+          "project_root" => %{
+            "type" => "string",
+            "description" =>
+              "Absolute path to the project root directory on the local filesystem. Not accepted by hosted MCP."
+          }
+        }
+      }
+    }
+  end
+
+  def ck_benchmark_list_tool do
+    %{
+      "name" => "ck_benchmark_list",
+      "description" =>
+        "List benchmark suites and recent runs in your workspace, with the built-in suites. Read-only; it cannot start a run. " <>
+          "Use ck_benchmark_result_read for the results of one run.",
+      "inputSchema" => %{
+        "type" => "object",
+        "required" => [],
+        "properties" => %{
+          "domain_pack" => %{
+            "type" => "string",
+            "description" => "Only list suites and runs for this domain pack."
+          },
+          "limit" => %{
+            "type" => ["integer", "string"],
+            "description" => "Maximum number of runs to return. Defaults to 10, maximum 50."
+          }
+        }
+      }
+    }
+  end
+
+  def ck_benchmark_result_read_tool do
+    %{
+      "name" => "ck_benchmark_result_read",
+      "description" =>
+        "Read the results of one benchmark run in your workspace: totals, and for each scenario and subject the decision, " <>
+          "whether it matched what was expected, and the rules that fired. Read-only; it cannot start a run.",
+      "inputSchema" => %{
+        "type" => "object",
+        "required" => ["run_id"],
+        "properties" => %{
+          "run_id" => %{
+            "type" => ["integer", "string"],
+            "description" => "Run ID from ck_benchmark_list."
+          },
+          "limit" => %{
+            "type" => ["integer", "string"],
+            "description" => "Maximum number of results to return. Defaults to 50, maximum 200."
+          },
+          "offset" => %{
+            "type" => ["integer", "string"],
+            "description" => "Number of results to skip."
           }
         }
       }
@@ -2805,7 +2901,7 @@ defmodule ControlKeel.MCP.Protocol do
 
   # Smart default groups based on project characteristics.
   # Keeps the default tools/list lean (~24% smaller than :all) by exposing core
-  # governance + always-exposed skills tools instead of dumping all 55 schemas
+  # governance + always-exposed skills tools instead of dumping all 58 schemas
   # on every turn. Callers can opt into additional groups via CK_MCP_TOOL_GROUPS
   # or adaptive ToolGroupTracker usage.
   defp smart_default_groups(_project_root) do

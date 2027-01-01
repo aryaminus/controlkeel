@@ -400,6 +400,7 @@ defmodule ControlKeel.CLI.Catalog do
           "ck_context_pack",
           "ck_validate",
           "ck_finding",
+          "ck_proof_read",
           "ck_regression_result"
         ],
         related_skills: ["controlkeel-governance", "proof-memory", "ship-readiness"],
@@ -702,7 +703,11 @@ defmodule ControlKeel.CLI.Catalog do
         inputs: [:flags, :file, :project_binding],
         outputs: [:text, :json, :csv, :openeval, :file],
         safety: %{local_write: true, mutates: true, dry_run: true},
-        related_mcp_tools: ["ck_regression_result"],
+        related_mcp_tools: [
+          "ck_benchmark_list",
+          "ck_benchmark_result_read",
+          "ck_regression_result"
+        ],
         related_skills: ["benchmark-operator"],
         examples: [
           "controlkeel eval run --suite governance-regression",
