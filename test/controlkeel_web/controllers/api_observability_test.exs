@@ -14,7 +14,7 @@ defmodule ControlKeelWeb.ApiObservabilityTest do
   @scopes ~w(sessions:read findings:read cost:read proofs:read memory:read)
   @secret "sk-ant-" <> String.duplicate("a1B2", 8)
 
-  @overview ~w(sessions:read findings:read cost:read)
+  @overview @scopes
 
   @reports %{
     "status" => @overview,

@@ -146,12 +146,16 @@ defmodule ControlKeel.CLI do
 
     if ControlKeel.CLI.Output.json_option?(options) and
          parsed.command not in @skip_envelope_commands do
-      case decode_payload(List.wrap(lines)) do
+      case decode_payload(List.wrap(lines), options[:format]) do
         {:ok, %{"status" => status, "data" => _}} when status in ["ok", "error"] ->
           lines
 
         {:ok, payload} ->
           [success_envelope(parsed.command, payload)]
+
+        # Asked for in another format, such as CSV.
+        :raw ->
+          lines
 
         :text ->
           [success_envelope(parsed.command, %{"lines" => text_lines(lines)})]
@@ -161,14 +165,15 @@ defmodule ControlKeel.CLI do
     end
   end
 
-  defp decode_payload(["{" <> _ = line]) do
+  defp decode_payload(["{" <> _ = line], format) do
     case Jason.decode(line) do
       {:ok, payload} -> {:ok, payload}
-      {:error, _} -> :text
+      {:error, _} -> decode_payload([], format)
     end
   end
 
-  defp decode_payload(_lines), do: :text
+  defp decode_payload(_lines, format) when format in [nil, "json"], do: :text
+  defp decode_payload(_lines, _format), do: :raw
 
   defp text_lines(lines), do: lines |> List.wrap() |> Enum.flat_map(&String.split(&1, "\n"))
 

@@ -15,7 +15,7 @@ defmodule ControlKeelWeb.API.ObservabilityController do
   alias ControlKeel.Observability.Telemetry
 
   # A report needs the scope of everything it contains.
-  @overview ["sessions:read", "findings:read", "cost:read"]
+  @overview ["sessions:read", "findings:read", "cost:read", "proofs:read", "memory:read"]
   @scopes %{
     status: @overview,
     loop: @overview,

@@ -48,6 +48,20 @@ defmodule ControlKeel.CLI.JsonFlagParityTest do
     end
   end
 
+  test "an audit log asked for as CSV stays CSV with --json" do
+    session = session_fixture()
+
+    print = fn flags ->
+      {:ok, parsed} = CLI.parse(["audit-log", to_string(session.id), "--format", "csv" | flags])
+      ExUnit.CaptureIO.capture_io(fn -> CLI.execute(parsed, project_root: File.cwd!()) end)
+    end
+
+    header = fn output -> output |> String.split("\n") |> hd() end
+
+    assert header.(print.(["--json"])) == header.(print.([]))
+    refute print.(["--json"]) =~ ~s("status")
+  end
+
   describe "session/sandbox commands honor --json" do
     test "session list --json" do
       tmp_dir =
