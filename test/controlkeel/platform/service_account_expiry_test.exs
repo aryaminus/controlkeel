@@ -33,7 +33,7 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
                  "expires_in_days" => 30
                })
 
-      assert DateTime.compare(account.expires_at, DateTime.add(before, 30, :day)) in [:eq, :lt]
+      assert_in_delta DateTime.diff(account.expires_at, before), 30 * 86_400, 60
       assert DateTime.compare(account.expires_at, DateTime.add(before, 29, :day)) == :gt
       assert {:ok, _authed} = Platform.authenticate_service_account(token)
     end
@@ -48,7 +48,7 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
                  "expires_in_days" => "7"
                })
 
-      assert DateTime.compare(account.expires_at, DateTime.add(before, 7, :day)) in [:eq, :lt]
+      assert_in_delta DateTime.diff(account.expires_at, before), 7 * 86_400, 60
     end
 
     test "accepts an absolute expires_at in ISO8601" do
@@ -75,7 +75,7 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
                  "expires_at" => DateTime.to_iso8601(DateTime.add(before, 900, :day))
                })
 
-      assert DateTime.compare(account.expires_at, DateTime.add(before, 5, :day)) in [:eq, :lt]
+      assert_in_delta DateTime.diff(account.expires_at, before), 5 * 86_400, 60
     end
 
     test "rejects a non-positive or malformed expires_in_days" do
@@ -253,7 +253,7 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
       assert {:ok, %{service_account: rotated, token: rotated_token}} =
                Platform.rotate_service_account(account.id, expires_in_days: 30)
 
-      assert DateTime.compare(rotated.expires_at, DateTime.add(before, 30, :day)) in [:eq, :lt]
+      assert_in_delta DateTime.diff(rotated.expires_at, before), 30 * 86_400, 60
       assert {:ok, _} = Platform.authenticate_service_account(rotated_token)
       assert {:error, :unauthorized} = Platform.authenticate_service_account(token)
     end
@@ -330,7 +330,7 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
       assert {:ok, updated} =
                Platform.update_service_account_expiry(account.id, expires_in_days: 10)
 
-      assert DateTime.compare(updated.expires_at, DateTime.add(before, 10, :day)) in [:eq, :lt]
+      assert_in_delta DateTime.diff(updated.expires_at, before), 10 * 86_400, 60
       assert {:ok, _} = Platform.authenticate_service_account(token)
     end
 
