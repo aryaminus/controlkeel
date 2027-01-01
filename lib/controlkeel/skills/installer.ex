@@ -3,7 +3,6 @@ defmodule ControlKeel.Skills.Installer do
 
   alias ControlKeel.Project.Binding
   alias ControlKeel.Skills.Exporter
-  alias ControlKeel.Skills.ClaudeHooks
   alias ControlKeel.Skills.InstalledFiles
   alias ControlKeel.Skills.Registry
   alias ControlKeel.Skills.SkillTarget
@@ -453,7 +452,7 @@ defmodule ControlKeel.Skills.Installer do
       copy_tree_contents(hooks_src, hooks_dst)
     end
 
-    ClaudeHooks.remove_retired_hooks(hooks_dst)
+    ControlKeel.Skills.ClaudeHooks.remove_retired_hooks(hooks_dst)
 
     settings_path = Path.join(base, "settings.json")
     merge_claude_settings(settings_path, Exporter.claude_manual_settings())
@@ -1217,7 +1216,7 @@ defmodule ControlKeel.Skills.Installer do
       end)
       |> List.flatten()
 
-    Enum.uniq(current ++ ClaudeHooks.retired_hooks())
+    Enum.uniq(current ++ ControlKeel.Skills.ClaudeHooks.retired_hooks())
   end
 
   defp copy_skills(skills, destination_root) do
@@ -1440,7 +1439,7 @@ defmodule ControlKeel.Skills.Installer do
 
   defp copy_file(source, destination, installed) do
     if not File.exists?(destination) or InstalledFiles.unchanged?(installed, destination) or
-         ck_named?(source) or old_hook?(source, destination) do
+         ck_named?(source) or old_hook?(source, destination, installed) do
       File.mkdir_p!(Path.dirname(destination))
       File.cp!(source, destination)
       InstalledFiles.record(installed, destination)
@@ -1450,15 +1449,21 @@ defmodule ControlKeel.Skills.Installer do
   end
 
   # A hook script from before files were recorded, or recorded by another project,
-  # would otherwise never be updated. The user may have edited it, so a copy stays.
-  defp old_hook?(source, destination) do
-    contents = File.read!(destination)
+  # would otherwise never be updated. Only ControlKeel's define `ck_bin()`. The
+  # user may have edited it, so a copy stays. Once recorded, an edited one is kept.
+  defp old_hook?(source, destination, installed) do
+    with ".sh" <- Path.extname(destination),
+         false <- is_map_key(installed, Path.expand(destination)),
+         {:ok, contents} <- File.read(destination),
+         true <- contents =~ ~r/^ck_bin\(\) \{$/m do
+      if contents != File.read!(source) do
+        id = :sha256 |> :crypto.hash(contents) |> Base.encode16(case: :lower) |> binary_part(0, 8)
+        File.cp!(destination, "#{destination}.old-#{id}")
+      end
 
-    if Path.extname(destination) == ".sh" and ClaudeHooks.ck_generated?(contents) do
-      if contents != File.read!(source), do: File.cp!(destination, destination <> ".old")
       true
     else
-      false
+      _ -> false
     end
   end
 
