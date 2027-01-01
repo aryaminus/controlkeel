@@ -1986,6 +1986,50 @@ defmodule ControlKeel.SkillsTest do
     end
 
     @tag :tmp_dir
+    test "a check that runs out of time asks in Claude Code and says so elsewhere", %{
+      tmp_dir: tmp_dir
+    } do
+      slow = Path.join(tmp_dir, "slow-controlkeel")
+      # Like the npm launcher: the real command is a child that keeps stdout open.
+      File.write!(slow, "#!/bin/sh\nsleep 20 &\nwait\n")
+      File.chmod!(slow, 0o755)
+
+      run = fn format, mode ->
+        hook = Path.join(tmp_dir, "slow-#{format}.sh")
+        File.write!(hook, Exporter.shell_gate_hook_contents(format))
+        input = Jason.encode!(%{permission_mode: mode, tool_input: %{command: "git push"}})
+
+        {out, 0} =
+          System.cmd("sh", ["-c", ~s(printf '%s' "$1" | sh "$2"), "_", input, hook],
+            env: [
+              {"CONTROLKEEL_BIN", slow},
+              {"CONTROLKEEL_HOOK_TIMEOUT_SECONDS", "1"},
+              {"CONTROLKEEL_HOOK_STATE_DIR", Path.join(tmp_dir, "state")},
+              {"CLAUDECODE", "1"},
+              {"CURSOR_VERSION", nil}
+            ]
+          )
+
+        Jason.decode!(out)
+      end
+
+      started = System.monotonic_time(:second)
+
+      assert %{"hookSpecificOutput" => %{"permissionDecision" => "ask"}} =
+               run.(:claude_code, "default")
+
+      assert System.monotonic_time(:second) - started < 10
+
+      # Said for every unchecked command, not once per session.
+      for _ <- 1..2 do
+        assert run.(:claude_code, "bypassPermissions")["systemMessage"] =~ "was not checked"
+      end
+
+      assert run.(:claude, "default")["systemMessage"] =~ "was not checked"
+      assert run.(:cursor, nil)["user_message"] =~ "was not checked"
+    end
+
+    @tag :tmp_dir
     test "only Claude Code turns an allowable block into its own prompt", %{tmp_dir: tmp_dir} do
       fake_bin = Path.join(tmp_dir, "fake-controlkeel")
       File.write!(fake_bin, "#!/bin/sh\nprintf '%s\\n' \"$FAKE_RESULT\"\n")

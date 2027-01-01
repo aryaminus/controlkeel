@@ -86,6 +86,11 @@ defmodule ControlKeel.Governance.TrustBoundary do
         lower_trust(implied, Utils.normalize_enum(raw_trust_level, @trust_levels, implied))
       end
 
+    # An agent names its own sources and nothing here can confirm them, so its
+    # word alone never makes content trusted.
+    trust_level =
+      if input["declared_by_agent"], do: lower_trust("mixed", trust_level), else: trust_level
+
     intended_use =
       Utils.normalize_enum(
         Map.get(input, "intended_use") || Map.get(input, :intended_use),

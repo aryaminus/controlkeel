@@ -150,6 +150,7 @@ defmodule ControlKeel.MCP.Tools.CkValidate do
              "domain_pack" => domain_pack,
              "source_type" => source_type,
              "trust_level" => trust_level,
+             "declared_by_agent" => true,
              "intended_use" => intended_use,
              "requested_capabilities" => requested_capabilities,
              "security_workflow_phase" => security_workflow_phase,

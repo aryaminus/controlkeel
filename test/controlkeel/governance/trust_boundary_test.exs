@@ -41,4 +41,18 @@ defmodule ControlKeel.Governance.TrustBoundaryTest do
 
     assert Enum.any?(findings, &(&1.decision == "block"))
   end
+
+  test "an agent's word alone never makes content trusted" do
+    for source <- ~w(system controlkeel developer human_review approved_skill) do
+      input = %{"source_type" => source, "kind" => "text", "trust_level" => "trusted"}
+
+      assert TrustBoundary.normalize_validation_context(input)["trust_level"] == "trusted"
+
+      declared = Map.put(input, "declared_by_agent", true)
+      assert TrustBoundary.normalize_validation_context(declared)["trust_level"] == "mixed"
+    end
+
+    web = %{"source_type" => "web", "kind" => "text", "declared_by_agent" => true}
+    assert TrustBoundary.normalize_validation_context(web)["trust_level"] == "untrusted"
+  end
 end
