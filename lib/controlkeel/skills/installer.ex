@@ -1190,8 +1190,8 @@ defmodule ControlKeel.Skills.Installer do
   defp ck_owned_claude_hook?(_hook), do: false
 
   # Exact command strings ControlKeel releases have generated for their Claude
-  # hooks: the current project-then-$HOME resolver, the earlier project-only
-  # resolver, and the $HOME form. Bare commands such as `sh .claude/hooks/x.sh`
+  # hooks: the current $HOME-then-project resolver, the earlier project-first and
+  # project-only ones, and the $HOME form. Bare commands such as `sh .claude/hooks/x.sh`
   # are never treated as CK-owned, so a user's own registration survives.
   defp ck_claude_hook_commands do
     Enum.flat_map(ck_claude_hook_scripts(), fn script ->
@@ -1199,6 +1199,7 @@ defmodule ControlKeel.Skills.Installer do
 
       [
         ControlKeel.Skills.Exporter.Shared.repo_hook_command(rel),
+        "sh -c 'root=${CK_PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}; for d in \"$root\" \"$HOME\"; do [ -f \"$d/#{rel}\" ] && exec sh \"$d/#{rel}\"; done; exit 0'",
         "sh -c 'root=${CK_PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}; exec sh \"$root/#{rel}\"'",
         ControlKeel.Skills.Exporter.Shared.global_hook_command(rel)
       ]

@@ -579,7 +579,7 @@ defmodule ControlKeel.CLI.NewCommandsTest do
 
   describe "precommit commands" do
     test "precommit-check with no staged files", %{tmp_dir: tmp_dir} do
-      File.mkdir_p!(Path.join([tmp_dir, ".git"]))
+      {_, 0} = System.cmd("git", ["init", "-q"], cd: tmp_dir)
 
       output =
         capture_io(fn ->

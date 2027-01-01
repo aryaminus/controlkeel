@@ -18,6 +18,7 @@ defmodule ControlKeel.MCP.Discovery do
   """
 
   alias ControlKeel.MCP.ToolSecurity
+  alias ControlKeel.Platform.OutboundGuard
 
   @default_timeout 10_000
   @max_response_bytes 1_048_576
@@ -37,8 +38,8 @@ defmodule ControlKeel.MCP.Discovery do
 
     case transport do
       :http ->
-        with :ok <- check_url_safety(server_url) do
-          discover_http(server_url, timeout)
+        with {:ok, target} <- server_url |> normalize_http_url() |> target_options() do
+          discover_http(server_url, target, timeout)
         end
 
       :stdio ->
@@ -62,15 +63,17 @@ defmodule ControlKeel.MCP.Discovery do
     end
   end
 
-  # Default-deny SSRF guard for outbound discovery.
-  defp check_url_safety(url) do
+  # Discovery reaches public addresses only, unless the operator allows others.
+  defp target_options(url) do
     case URI.parse(url) do
       %URI{scheme: scheme, host: host}
       when scheme in ["http", "https"] and is_binary(host) and host != "" ->
-        if private_or_loopback?(host) and not allow_private_targets?() do
-          {:error, {:blocked_target, host}}
+        if allow_private_targets?() do
+          {:ok, [url: url]}
         else
-          :ok
+          with {:error, reason} <- OutboundGuard.public_request_options(url) do
+            {:error, {if(reason == :private_address, do: :blocked_target, else: reason), host}}
+          end
         end
 
       _ ->
@@ -82,36 +85,7 @@ defmodule ControlKeel.MCP.Discovery do
     Application.get_env(:controlkeel, :mcp_discovery_allow_private, false) == true
   end
 
-  defp private_or_loopback?(host) do
-    host_l = String.downcase(host)
-
-    cond do
-      host_l in ["localhost", "ip6-localhost", "ip6-loopback"] -> true
-      String.ends_with?(host_l, ".localhost") -> true
-      match_ipv4_private?(host_l) -> true
-      # IPv6 loopback / link-local / unique-local
-      host_l in ["::1", "[::1]"] -> true
-      String.starts_with?(host_l, "fe80:") or String.starts_with?(host_l, "[fe80:") -> true
-      String.starts_with?(host_l, "fc") or String.starts_with?(host_l, "[fc") -> true
-      String.starts_with?(host_l, "fd") or String.starts_with?(host_l, "[fd") -> true
-      true -> false
-    end
-  end
-
-  defp match_ipv4_private?(host) do
-    case :inet.parse_ipv4_address(String.to_charlist(host)) do
-      {:ok, {127, _, _, _}} -> true
-      {:ok, {10, _, _, _}} -> true
-      {:ok, {192, 168, _, _}} -> true
-      {:ok, {172, b, _, _}} when b >= 16 and b <= 31 -> true
-      # AWS/GCP/Azure instance metadata
-      {:ok, {169, 254, _, _}} -> true
-      {:ok, {0, 0, 0, 0}} -> true
-      _ -> false
-    end
-  end
-
-  defp discover_http(server_url, timeout) do
+  defp discover_http(server_url, target, timeout) do
     request_body = %{
       "jsonrpc" => "2.0",
       "id" => 1,
@@ -119,16 +93,18 @@ defmodule ControlKeel.MCP.Discovery do
       "params" => %{}
     }
 
-    url = normalize_http_url(server_url)
+    connect_options = Keyword.get(target, :connect_options, [])
 
-    case Req.post(url,
-           json: request_body,
-           headers: [{"accept", "application/json"}],
-           receive_timeout: timeout,
-           connect_options: [timeout: min(timeout, 5_000)],
-           redirect: false,
-           retry: false
-         ) do
+    options = [
+      json: request_body,
+      headers: [{"accept", "application/json"}],
+      receive_timeout: timeout,
+      connect_options: [timeout: min(timeout, 5_000)] ++ connect_options,
+      redirect: false,
+      retry: false
+    ]
+
+    case Req.post(Keyword.merge(target, options)) do
       {:ok, %Req.Response{status: 200, body: body}} ->
         case enforce_response_size(body) do
           :ok -> parse_tools_response(body, server_url, :http)

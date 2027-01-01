@@ -16,20 +16,25 @@ defmodule ControlKeel.Platform.OutboundGuard do
          Application.get_env(:controlkeel, :webhook_allow_private, false) do
       {:ok, [url: url]}
     else
-      with %URI{scheme: scheme, host: host} = uri
-           when scheme in ["http", "https"] and is_binary(host) and host != "" <- URI.parse(url),
-           [address | _] = addresses <- resolver.(host),
-           true <- Enum.all?(addresses, &public?/1) do
-        {:ok,
-         [
-           url: %{uri | host: address |> :inet.ntoa() |> to_string()},
-           connect_options: [hostname: host],
-           redirect: false
-         ]}
-      else
-        [] -> {:error, :unresolved_host}
-        _ -> {:error, :private_address}
-      end
+      public_request_options(url, resolver)
+    end
+  end
+
+  @doc "Like `request_options/2`, but refuses private addresses in every mode."
+  def public_request_options(url, resolver \\ &resolve/1) do
+    with %URI{scheme: scheme, host: host} = uri
+         when scheme in ["http", "https"] and is_binary(host) and host != "" <- URI.parse(url),
+         [address | _] = addresses <- resolver.(host),
+         true <- Enum.all?(addresses, &public?/1) do
+      {:ok,
+       [
+         url: %{uri | host: address |> :inet.ntoa() |> to_string()},
+         connect_options: [hostname: host],
+         redirect: false
+       ]}
+    else
+      [] -> {:error, :unresolved_host}
+      _ -> {:error, :private_address}
     end
   end
 

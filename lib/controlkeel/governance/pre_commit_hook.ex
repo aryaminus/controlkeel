@@ -23,25 +23,8 @@ defmodule ControlKeel.Governance.PreCommitHook do
     domain_pack = Keyword.get(opts, :domain_pack)
     enforce = Keyword.get(opts, :enforce, false)
 
-    staged_files = get_staged_files(project_root)
-
-    if staged_files == [] do
-      {:ok, %{decision: "allow", summary: "No staged files to check.", findings: []}}
-    else
-      findings =
-        staged_files
-        |> Enum.flat_map(fn file_path ->
-          absolute_path = Path.join(project_root, file_path)
-
-          case File.read(absolute_path) do
-            {:ok, content} ->
-              scan_file(file_path, content, domain_pack)
-
-            {:error, _} ->
-              []
-          end
-        end)
-
+    with {:ok, [_ | _] = staged_files} <- get_staged_files(project_root),
+         {:ok, findings} <- scan_staged(project_root, staged_files, domain_pack) do
       decision =
         if enforce and Enum.any?(findings, fn f -> f.decision == "block" end) do
           "block"
@@ -57,6 +40,12 @@ defmodule ControlKeel.Governance.PreCommitHook do
          staged_files: staged_files,
          enforce: enforce
        }}
+    else
+      {:ok, []} ->
+        {:ok, %{decision: "allow", summary: "No staged files to check.", findings: []}}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 
@@ -112,17 +101,46 @@ defmodule ControlKeel.Governance.PreCommitHook do
   end
 
   defp get_staged_files(project_root) do
-    case System.cmd("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR"],
-           cd: project_root,
-           stderr_to_stdout: true
+    args = ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRT"]
+
+    case System.cmd("git", args, cd: project_root, stderr_to_stdout: true) do
+      {output, 0} -> {:ok, String.split(output, "\0", trim: true)}
+      {output, _status} -> {:error, "Could not list the staged files: #{String.trim(output)}"}
+    end
+  end
+
+  defp scan_staged(project_root, staged_files, domain_pack) do
+    Enum.reduce_while(staged_files, {:ok, []}, fn file_path, {:ok, findings} ->
+      with {:ok, content} <- staged_content(project_root, file_path),
+           {:ok, found} <- scan_file(file_path, content, domain_pack) do
+        {:cont, {:ok, findings ++ found}}
+      else
+        {:error, reason} -> {:halt, {:error, "Could not check #{file_path}: #{reason}"}}
+      end
+    end)
+  end
+
+  # The commit holds the staged version, which can differ from the file on disk.
+  defp staged_content(project_root, file_path) do
+    case System.cmd("git", ["ls-files", "--stage", "-z", "--", ":(top,literal)" <> file_path],
+           cd: project_root
          ) do
-      {output, 0} ->
-        output
-        |> String.split("\n", trim: true)
-        |> Enum.reject(&String.starts_with?(&1, ".git"))
+      # A submodule is only a commit ID.
+      {"160000 " <> _, 0} ->
+        {:ok, ""}
+
+      {entry, 0} when entry != "" ->
+        read_blob(project_root, entry |> String.split(" ") |> Enum.at(1))
 
       _ ->
-        []
+        {:error, "it is not in the git index"}
+    end
+  end
+
+  defp read_blob(project_root, id) do
+    case System.cmd("git", ["cat-file", "blob", id], cd: project_root) do
+      {content, 0} -> {:ok, content}
+      _ -> {:error, "git could not read it"}
     end
   end
 
@@ -136,9 +154,9 @@ defmodule ControlKeel.Governance.PreCommitHook do
     }
 
     case Scanner.FastPath.scan(input) do
-      %{findings: findings} -> findings
+      %{findings: findings} -> {:ok, findings}
     end
   rescue
-    _ -> []
+    error -> {:error, Exception.message(error)}
   end
 end

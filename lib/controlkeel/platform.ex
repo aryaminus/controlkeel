@@ -100,7 +100,8 @@ defmodule ControlKeel.Platform do
       `created_by_user_id` present in `attrs`. Omitted (nil) for
       system/CLI-minted accounts, which user erasure must not revoke.
     * `:granted_by` — the service account making the request, if any. It can only
-      hand out scopes it holds; otherwise `{:error, :forbidden}` is returned.
+      hand out scopes it holds, and nothing that outlives it; otherwise
+      `{:error, :forbidden}` is returned. Without an expiry, its own is used.
 
   Returns `{:error, %Ecto.Changeset{}}` when either key is malformed or when
   an explicit expiry is not in the future, so a credential can never be
@@ -124,6 +125,7 @@ defmodule ControlKeel.Platform do
 
     with {:ok, expires_at} <- parse_expiry(expiry_opts),
          :ok <- ensure_future_expiry(expires_at),
+         expires_at = expires_at || (opts[:granted_by] && opts[:granted_by].expires_at),
          changeset =
            ServiceAccount.changeset(%ServiceAccount{}, Map.put(attrs, "expires_at", expires_at)),
          :ok <- ensure_grantable(opts[:granted_by], Ecto.Changeset.apply_changes(changeset)),
@@ -132,15 +134,20 @@ defmodule ControlKeel.Platform do
     end
   end
 
-  # A service account must not obtain scopes it lacks by minting or rotating
-  # another account. People and local callers pass no `granted_by`.
+  # A service account must not obtain scopes it lacks, or a longer life, by minting
+  # or rotating another account. People and local callers pass no `granted_by`.
   defp ensure_grantable(nil, _account), do: :ok
 
   defp ensure_grantable(%ServiceAccount{} = granter, account) do
-    if Scopes.covers?(ServiceAccount.scope_list(granter), ServiceAccount.scope_list(account)),
-      do: :ok,
-      else: {:error, :forbidden}
+    if Scopes.covers?(ServiceAccount.scope_list(granter), ServiceAccount.scope_list(account)) and
+         not outlives?(account.expires_at, granter.expires_at),
+       do: :ok,
+       else: {:error, :forbidden}
   end
+
+  defp outlives?(_expires_at, nil), do: false
+  defp outlives?(nil, _limit), do: true
+  defp outlives?(expires_at, limit), do: DateTime.after?(expires_at, limit)
 
   def revoke_service_account(id) when is_integer(id) do
     case Repo.get(ServiceAccount, id) do
@@ -158,7 +165,8 @@ defmodule ControlKeel.Platform do
   `:expires_in_days` or `:expires_at` to deliberately re-arm one.
 
   An already-expired account is not rotated unless a fresh expiry is supplied,
-  which would otherwise hand back a token that fails on first use.
+  which would otherwise hand back a token that fails on first use. A revoked
+  account is never rotated, because that would bring it back.
 
   `:granted_by` works as in `create_service_account/3`.
   """
@@ -166,6 +174,9 @@ defmodule ControlKeel.Platform do
     case Repo.get(ServiceAccount, id) do
       nil ->
         {:error, :not_found}
+
+      %ServiceAccount{status: "revoked"} ->
+        {:error, :revoked}
 
       account ->
         with :ok <- ensure_grantable(opts[:granted_by], account),

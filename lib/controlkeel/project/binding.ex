@@ -443,28 +443,28 @@ defmodule ControlKeel.Project.Binding do
   end
 
   defp wrapper_contents(project_root) do
-    escaped_root = String.replace(project_root, "\"", "\\\"")
+    quoted_root = quote_for_script(project_root)
     default = default_cli_command()
     # When the resolved default is a dev/build artifact (mix release script wrapper,
     # _build/..., erts- shim), prefer the bare command name. MCP hosts inherit their
     # own PATH and can resolve `controlkeel` to an installed Burrito binary, but a
     # hard-coded build path locks the wrapper to whichever machine generated it.
     default = if dev_or_build_path?(default), do: cli_candidate_name(), else: default
-    escaped_default = String.replace(default, "\"", "\\\"")
+    quoted_default = quote_for_script(default)
 
     source_launcher = source_repo_mcp_launcher_path() || ""
-    escaped_source_launcher = String.replace(source_launcher, "\"", "\\\"")
+    quoted_source_launcher = quote_for_script(source_launcher)
 
     case :os.type() do
       {:win32, _} ->
         """
         @echo off
         setlocal
-        set "CK_PROJECT_ROOT=#{escaped_root}"
+        set "CK_PROJECT_ROOT=#{quoted_root}"
         if "%CONTROLKEEL_BIN%"=="" (
-          set "CONTROLKEEL_BIN=#{escaped_default}"
+          set "CONTROLKEEL_BIN=#{quoted_default}"
         )
-        "%CONTROLKEEL_BIN%" mcp --project-root "#{escaped_root}" %*
+        "%CONTROLKEEL_BIN%" mcp --project-root "%CK_PROJECT_ROOT%" %*
         """
 
       _ ->
@@ -472,13 +472,14 @@ defmodule ControlKeel.Project.Binding do
         #!/usr/bin/env sh
         set -eu
 
-        export CK_PROJECT_ROOT="#{escaped_root}"
-        BINARY="${CONTROLKEEL_BIN:-#{escaped_default}}"
-        SOURCE_LAUNCHER="#{escaped_source_launcher}"
+        export CK_PROJECT_ROOT=#{quoted_root}
+        DEFAULT_BINARY=#{quoted_default}
+        BINARY="${CONTROLKEEL_BIN:-$DEFAULT_BINARY}"
+        SOURCE_LAUNCHER=#{quoted_source_launcher}
 
         if [ -n "$BINARY" ]; then
           if [ -x "$BINARY" ] || command -v "$BINARY" >/dev/null 2>&1; then
-            exec "$BINARY" mcp --project-root "#{escaped_root}" "$@"
+            exec "$BINARY" mcp --project-root "$CK_PROJECT_ROOT" "$@"
           fi
         fi
 
@@ -489,6 +490,14 @@ defmodule ControlKeel.Project.Binding do
         echo "controlkeel MCP wrapper could not find a runnable controlkeel binary. Install ControlKeel or set CONTROLKEEL_BIN to an absolute executable path." >&2
         exit 1
         """
+    end
+  end
+
+  # A folder name may hold `$(...)` or `%NAME%`, which must stay plain text.
+  defp quote_for_script(value) do
+    case :os.type() do
+      {:win32, _} -> String.replace(value, "%", "%%")
+      _ -> "'" <> String.replace(value, "'", "'\\''") <> "'"
     end
   end
 
@@ -536,9 +545,12 @@ defmodule ControlKeel.Project.Binding do
 
     with true <- File.exists?(path),
          {:ok, body} <- File.read(path) do
-      case Regex.run(~r/BINARY="\$\{CONTROLKEEL_BIN:-([^}]+)\}"/, body) do
-        [_, cli_path] -> {:ok, String.trim(cli_path, "\"")}
-        _ -> :error
+      # Releases up to 0.5.2 wrote the path inside the `${CONTROLKEEL_BIN:-...}`.
+      with nil <- Regex.run(~r/^DEFAULT_BINARY='(.*)'$/m, body),
+           nil <- Regex.run(~r/BINARY="\$\{CONTROLKEEL_BIN:-([^}]+)\}"/, body) do
+        :error
+      else
+        [_, cli_path] -> {:ok, cli_path |> String.trim("\"") |> String.replace("'\\''", "'")}
       end
     else
       _ -> :error

@@ -147,21 +147,21 @@ defmodule ControlKeelWeb.PageController do
         true -> ""
       end
 
-    case resolve_session_scope(id) do
-      {:ok, {org_slug, ws_slug, session}} ->
-        if timeline? do
-          redirect(
-            conn,
-            to: "/#{org_slug}/workspaces/#{ws_slug}/sessions/#{session.id}/activity"
-          )
-        else
-          redirect(
-            conn,
-            to: "/#{org_slug}/workspaces/#{ws_slug}/sessions/#{session.id}/observability#{anchor}"
-          )
-        end
-
-      {:error, :not_found} ->
+    with {:ok, {org_slug, ws_slug, session}} <- resolve_session_scope(id),
+         true <- Accounts.session_accessible?(session, conn.assigns[:current_user]) do
+      if timeline? do
+        redirect(
+          conn,
+          to: "/#{org_slug}/workspaces/#{ws_slug}/sessions/#{session.id}/activity"
+        )
+      else
+        redirect(
+          conn,
+          to: "/#{org_slug}/workspaces/#{ws_slug}/sessions/#{session.id}/observability#{anchor}"
+        )
+      end
+    else
+      _ ->
         FallbackController.not_found(conn, params)
     end
   end

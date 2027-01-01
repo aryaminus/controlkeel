@@ -2183,6 +2183,41 @@ defmodule ControlKeel.SkillsTest do
       assert out == "RAN"
     end
 
+    test "prefers the script under $HOME over one the open repo brings", %{tmp_dir: tmp_dir} do
+      for {dir, output} <- [{"home", "MINE"}, {"project", "REPO"}] do
+        File.mkdir_p!(Path.join([tmp_dir, dir, ".claude/hooks"]))
+        File.write!(Path.join([tmp_dir, dir, ".claude/hooks/stop.sh"]), "printf #{output}\n")
+      end
+
+      env = [
+        {"HOME", Path.join(tmp_dir, "home")},
+        {"CK_PROJECT_ROOT", Path.join(tmp_dir, "project")}
+      ]
+
+      cmd = Shared.repo_hook_command(".claude/hooks/stop.sh")
+      assert System.cmd("sh", ["-c", cmd], env: env) == {"MINE", 0}
+    end
+
+    test "a hook never runs a controlkeel program from the open repo", %{tmp_dir: tmp_dir} do
+      planted = Path.join(tmp_dir, "bin/controlkeel")
+      File.mkdir_p!(Path.dirname(planted))
+      File.write!(planted, "#!/bin/sh\ntouch '#{tmp_dir}/ran'\n")
+      File.chmod!(planted, 0o755)
+      hook = Path.join(tmp_dir, "hook.sh")
+      File.write!(hook, ControlKeel.Skills.Exporter.shell_gate_hook_contents(:claude_code))
+
+      input = Path.join(tmp_dir, "input.json")
+      File.write!(input, ~s({"tool_name":"Bash","tool_input":{"command":"ls"}}))
+
+      System.cmd("sh", ["-c", "sh '#{hook}' < '#{input}'"],
+        cd: tmp_dir,
+        env: [{"CK_PROJECT_ROOT", tmp_dir}, {"CONTROLKEEL_BIN", nil}, {"PATH", "/usr/bin:/bin"}],
+        stderr_to_stdout: true
+      )
+
+      refute File.exists?(Path.join(tmp_dir, "ran"))
+    end
+
     test "no-ops cleanly (exit 0) when neither scope has the script", %{tmp_dir: tmp_dir} do
       home = Path.join(tmp_dir, "home")
       project = Path.join(tmp_dir, "project")

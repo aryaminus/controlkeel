@@ -207,7 +207,44 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
     end
   end
 
+  describe "an account that expires" do
+    test "can't make or rotate one that outlives it" do
+      workspace = workspace_fixture()
+      attrs = %{"name" => "a", "scopes" => "service_accounts:write"}
+
+      {:ok, %{service_account: granter}} =
+        Platform.create_service_account(workspace.id, Map.put(attrs, "expires_in_days", 5))
+
+      {:ok, %{service_account: forever}} = Platform.create_service_account(workspace.id, attrs)
+      opts = [granted_by: granter]
+
+      assert {:ok, %{service_account: made}} =
+               Platform.create_service_account(workspace.id, attrs, opts)
+
+      assert made.expires_at == granter.expires_at
+
+      assert {:error, :forbidden} =
+               Platform.create_service_account(
+                 workspace.id,
+                 Map.put(attrs, "expires_in_days", 30),
+                 opts
+               )
+
+      assert {:error, :forbidden} = Platform.rotate_service_account(forever.id, opts)
+      assert {:ok, _} = Platform.rotate_service_account(granter.id, opts)
+    end
+  end
+
   describe "rotate_service_account/2" do
+    test "doesn't bring back a revoked account" do
+      {:ok, %{service_account: account}} =
+        Platform.create_service_account(workspace_fixture().id, %{"name" => "gone"})
+
+      {:ok, _} = Platform.revoke_service_account(account.id)
+      assert {:error, :revoked} = Platform.rotate_service_account(account.id)
+      assert Platform.get_service_account(account.id).status == "revoked"
+    end
+
     test "preserves an existing expiry and stamps rotated_at" do
       workspace = workspace_fixture()
       before = DateTime.utc_now()
@@ -289,19 +326,6 @@ defmodule ControlKeel.Platform.ServiceAccountExpiryTest do
 
       assert revived.expires_at != nil
       assert {:ok, _} = Platform.authenticate_service_account(token)
-    end
-
-    test "a rotation on a revoked account re-activates it" do
-      workspace = workspace_fixture()
-
-      {:ok, %{service_account: account}} =
-        Platform.create_service_account(workspace.id, %{"name" => "revoked"})
-
-      {:ok, _} = Platform.revoke_service_account(account.id)
-
-      assert {:ok, %{service_account: rotated}} = Platform.rotate_service_account(account.id)
-      assert rotated.status == "active"
-      assert rotated.expires_at == nil
     end
   end
 

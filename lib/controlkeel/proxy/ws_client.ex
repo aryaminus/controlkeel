@@ -4,7 +4,7 @@ defmodule ControlKeel.Proxy.WSClient do
   use WebSockex
 
   def start_link(url, headers, owner) do
-    conn = WebSockex.Conn.new(url, extra_headers: headers, insecure: true)
+    conn = WebSockex.Conn.new(url, extra_headers: headers)
     WebSockex.start_link(conn, __MODULE__, %{owner: owner})
   end
 

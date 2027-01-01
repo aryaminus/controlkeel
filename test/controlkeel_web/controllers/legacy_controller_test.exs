@@ -83,6 +83,47 @@ defmodule ControlKeelWeb.LegacyControllerTest do
     end
   end
 
+  test "on a shared server, people without access get a 404, not the names", %{conn: conn} do
+    {org, ws, session} = org_bound_session_fixture()
+    mode = Application.get_env(:controlkeel, :runtime_mode)
+    Application.put_env(:controlkeel, :runtime_mode, :cloud)
+    on_exit(fn -> Application.put_env(:controlkeel, :runtime_mode, mode || :local) end)
+
+    {:ok, member} = Accounts.create_user(%{email: "in@example.com", name: "In"})
+    {:ok, outsider} = Accounts.create_user(%{email: "out@example.com", name: "Out"})
+
+    {:ok, _} =
+      ControlKeel.Repo.insert(%Accounts.Membership{
+        user_id: member.id,
+        org_id: org.id,
+        role: "viewer",
+        status: "active"
+      })
+
+    conn = init_test_session(conn, %{})
+
+    paths = [
+      "/workspaces/#{ws.id}/repos",
+      "/sessions/#{session.id}",
+      "/observability/sessions/#{session.id}"
+    ]
+
+    for path <- paths do
+      assert get(conn, path).status != 302 or redirected_to(get(conn, path)) =~ "/auth/login"
+
+      assert conn
+             |> init_test_session(%{current_user_id: outsider.id})
+             |> get(path)
+             |> response(404)
+
+      assert conn
+             |> init_test_session(%{current_user_id: member.id})
+             |> get(path)
+             |> redirected_to() =~
+               "/#{org.slug}/workspaces/#{ws.slug}"
+    end
+  end
+
   describe "legacy /sessions/:id shapes" do
     test "session redirects to the org-scoped URL", %{conn: conn} do
       {org, ws, session} = org_bound_session_fixture()

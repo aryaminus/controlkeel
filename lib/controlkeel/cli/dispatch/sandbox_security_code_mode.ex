@@ -102,6 +102,9 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
 
             {:error, Enum.join(lines, "\n")}
         end
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

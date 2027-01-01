@@ -1199,6 +1199,11 @@ defmodule ControlKeelWeb.ApiController do
               |> put_status(:unprocessable_entity)
               |> json(%{error: "credential has expired; set a new expiry"})
 
+            {:error, :revoked} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> json(%{error: "credential was revoked; create a new service account"})
+
             {:error, reason} ->
               conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
           end

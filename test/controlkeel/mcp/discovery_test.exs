@@ -20,4 +20,13 @@ defmodule ControlKeel.MCP.DiscoveryTest do
     assert {:error, {:blocked_target, "localhost"}} =
              Discovery.discover("http://localhost:4000/mcp", transport: :http)
   end
+
+  test "http discovery checks the address a host stands for, not its spelling" do
+    for host <- ["2130706433", "127.1", "0x7f000001", "100.64.0.1", "[::ffff:127.0.0.1]"] do
+      assert {:error, {reason, _host}} =
+               Discovery.discover("http://#{host}:4000/mcp", transport: :http)
+
+      assert reason in [:blocked_target, :unresolved_host]
+    end
+  end
 end

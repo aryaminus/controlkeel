@@ -112,6 +112,14 @@ defmodule ControlKeelWeb.WorkspaceServiceAccountsLive do
            "This token has expired and cannot be rotated. Create a new service account or extend its expiry first."
          )}
 
+      {:error, :revoked} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "This service account was revoked. Create a new one instead."
+         )}
+
       _ ->
         {:noreply, put_flash(socket, :error, "Could not rotate token.")}
     end

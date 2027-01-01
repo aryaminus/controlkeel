@@ -2255,16 +2255,6 @@ defmodule ControlKeel.Skills.Exporter do
         return 0
       fi
 
-      repo_root="${CK_PROJECT_ROOT:-}"
-      if [ -z "$repo_root" ] && command -v git >/dev/null 2>&1; then
-        repo_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
-      fi
-
-      if [ -n "$repo_root" ] && [ -x "$repo_root/bin/controlkeel" ]; then
-        printf '%s\n' "$repo_root/bin/controlkeel"
-        return 0
-      fi
-
       if command -v controlkeel >/dev/null 2>&1; then
         command -v controlkeel
         return 0

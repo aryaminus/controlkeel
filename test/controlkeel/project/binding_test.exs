@@ -114,6 +114,23 @@ defmodule ControlKeel.Project.BindingTest do
     end
   end
 
+  test "a folder name can't run commands through the launcher", %{tmp: tmp} do
+    root = Path.join(tmp, "it's $(touch ran) `touch ran`")
+    File.mkdir_p!(root)
+    File.write!(Path.join(root, "README.md"), "x")
+    assert :ok = Binding.ensure_mcp_wrapper(root)
+
+    assert {output, 0} =
+             System.cmd("sh", [Binding.mcp_wrapper_path(root)],
+               cd: tmp,
+               env: [{"CONTROLKEEL_BIN", "/bin/echo"}]
+             )
+
+    assert output =~ "mcp --project-root"
+    assert output =~ "it's $(touch ran) `touch ran`"
+    refute File.exists?(Path.join(tmp, "ran"))
+  end
+
   test "cli_executable_command avoids Burrito ERTS shim when PATH has native wrapper" do
     executable = Binding.cli_executable_command()
     assert is_binary(executable)
@@ -158,6 +175,14 @@ defmodule ControlKeel.Project.BindingTest do
     File.write!(Binding.mcp_wrapper_path(tmp), broken)
 
     refute Binding.mcp_wrapper_cli_runnable?(tmp)
+
+    # Launchers from releases up to 0.5.2.
+    File.write!(
+      Binding.mcp_wrapper_path(tmp),
+      ~s(BINARY="${CONTROLKEEL_BIN:-/opt/controlkeel}"\n)
+    )
+
+    assert Binding.mcp_wrapper_default_cli(tmp) == {:ok, "/opt/controlkeel"}
   end
 
   test "dev_or_build_path? flags dev/build artifacts but not installed binaries" do

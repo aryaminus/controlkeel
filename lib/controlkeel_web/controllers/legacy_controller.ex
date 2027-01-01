@@ -12,6 +12,7 @@ defmodule ControlKeelWeb.LegacyController do
 
   use ControlKeelWeb, :controller
 
+  alias ControlKeel.Accounts
   alias ControlKeel.Bootstrap.LocalDefaults
   alias ControlKeel.Mission.Session
   alias ControlKeel.Mission.Workspace
@@ -23,6 +24,7 @@ defmodule ControlKeelWeb.LegacyController do
 
   def workspace(conn, %{"id" => id} = params) do
     with %Workspace{} = workspace <- fetch_workspace(id),
+         true <- accessible?(conn, workspace.id),
          workspace = Repo.preload(workspace, :org),
          {:ok, suffix} <- subpath(params, conn) do
       redirect(conn, to: "/#{workspace.org.slug}/workspaces/#{workspace.slug}#{suffix}")
@@ -45,11 +47,13 @@ defmodule ControlKeelWeb.LegacyController do
   end
 
   def session(conn, %{"id" => id} = params) do
-    case fetch_session_record(id) do
-      nil ->
+    session = fetch_session_record(id)
+
+    cond do
+      is_nil(session) or not accessible?(conn, session.workspace_id) ->
         FallbackController.not_found(conn, params)
 
-      %Session{} = session ->
+      true ->
         case Repo.preload(session, workspace: :org) do
           %{workspace: %Workspace{org: %{slug: org_slug}, slug: ws_slug}} ->
             redirect_session(conn, params, org_slug, ws_slug, session.id)
@@ -58,6 +62,12 @@ defmodule ControlKeelWeb.LegacyController do
             default_nesting_redirect(conn, params, session.id)
         end
     end
+  end
+
+  # The new address holds the organization's and workspace's names, so someone
+  # without access gets the same 404 as for an unknown id.
+  defp accessible?(conn, workspace_id) do
+    Accounts.session_accessible?(%{workspace_id: workspace_id}, conn.assigns[:current_user])
   end
 
   # Invariant: every session belongs to a workspace that belongs to an org
