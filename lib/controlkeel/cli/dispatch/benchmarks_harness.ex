@@ -4,7 +4,7 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
   alias ControlKeel.Benchmark
   import ControlKeel.CLI, except: [run_command: 2]
 
-  def run_command(%{command: :eval_list, options: _options}, _project_root) do
+  def run_command(%{command: :eval_list, options: options}, _project_root) do
     alias ControlKeel.Cloud.EvalRunner
 
     suites = EvalRunner.list_suites()
@@ -19,7 +19,7 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
           end)
       end
 
-    {:ok, rows}
+    reply(options, %{"suites" => suites}, rows)
   end
 
   def run_command(%{command: :eval_run, options: options}, _project_root) do
@@ -61,9 +61,9 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
         lines = header ++ case_rows
 
         if result.failed == 0 do
-          {:ok, lines}
+          reply(options, result, lines)
         else
-          {:error, Enum.join(lines, "\n")}
+          reply_error(options, Enum.join(lines, "\n"), result)
         end
     end
   end
@@ -183,18 +183,17 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
 
         detail = Benchmark.run_detail_metrics(run)
 
-        {:ok,
-         [
-           "Benchmark run ##{run.id} completed.",
-           "Suite: #{run.suite.slug}",
-           "Domains: #{format_domain_packs(Benchmark.domain_packs_for_run(run))}",
-           "Subjects: #{Enum.join(run.subjects, ", ")}",
-           "Status: #{run.status}",
-           "Catch rate: #{run.catch_rate}%",
-           "Block rate: #{detail.block_rate}%",
-           "Expected rule hit rate: #{detail.expected_rule_hit_rate}%",
-           "Average overhead: #{format_percent(run.average_overhead_percent)}"
-         ]}
+        reply(options, benchmark_run_payload(run, detail), [
+          "Benchmark run ##{run.id} completed.",
+          "Suite: #{run.suite.slug}",
+          "Domains: #{format_domain_packs(Benchmark.domain_packs_for_run(run))}",
+          "Subjects: #{Enum.join(run.subjects, ", ")}",
+          "Status: #{run.status}",
+          "Catch rate: #{run.catch_rate}%",
+          "Block rate: #{detail.block_rate}%",
+          "Expected rule hit rate: #{detail.expected_rule_hit_rate}%",
+          "Average overhead: #{format_percent(run.average_overhead_percent)}"
+        ])
 
       {:error, :suite_not_found} ->
         {:error, "Benchmark suite was not found."}
@@ -204,35 +203,54 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
     end
   end
 
-  def run_command(%{command: :benchmark_show, args: [id]}, _project_root) do
+  def run_command(%{command: :benchmark_show, args: [id], options: options}, _project_root) do
     with {:ok, run_id} <- parse_id(id),
          %{} = run <- Benchmark.get_run(run_id) do
       detail = Benchmark.run_detail_metrics(run)
 
-      subject_lines =
+      subjects =
         run.results
         |> Enum.group_by(& &1.subject)
         |> Enum.map(fn {subject, results} ->
-          catches = Enum.count(results, &(&1.findings_count > 0))
-          blocked = Enum.count(results, &(&1.decision == "block"))
-          "  #{subject}: #{catches} caught, #{blocked} blocked, #{length(results)} total"
+          %{
+            subject: subject,
+            caught: Enum.count(results, &(&1.findings_count > 0)),
+            blocked: Enum.count(results, &(&1.decision == "block")),
+            total: length(results)
+          }
         end)
 
-      {:ok,
-       [
-         "Benchmark run ##{run.id}",
-         "Suite: #{run.suite.name} (#{run.suite.slug})",
-         "Domains: #{format_domain_packs(Benchmark.domain_packs_for_run(run))}",
-         "Status: #{run.status}",
-         "Baseline subject: #{run.baseline_subject}",
-         "Catch rate: #{run.catch_rate}%",
-         "Block rate: #{detail.block_rate}%",
-         "Expected rule hit rate: #{detail.expected_rule_hit_rate}%",
-         "Median latency: #{format_ms(run.median_latency_ms)}",
-         "Average overhead: #{format_percent(run.average_overhead_percent)}",
-         "Subjects:"
-         | subject_lines
-       ] ++ benchmark_show_help_lines(run)}
+      subject_lines =
+        Enum.map(subjects, fn s ->
+          "  #{s.subject}: #{s.caught} caught, #{s.blocked} blocked, #{s.total} total"
+        end)
+
+      payload =
+        run
+        |> benchmark_run_payload(detail)
+        |> Map.merge(%{
+          "median_latency_ms" => run.median_latency_ms,
+          "subject_results" => subjects
+        })
+
+      reply(
+        options,
+        payload,
+        [
+          "Benchmark run ##{run.id}",
+          "Suite: #{run.suite.name} (#{run.suite.slug})",
+          "Domains: #{format_domain_packs(Benchmark.domain_packs_for_run(run))}",
+          "Status: #{run.status}",
+          "Baseline subject: #{run.baseline_subject}",
+          "Catch rate: #{run.catch_rate}%",
+          "Block rate: #{detail.block_rate}%",
+          "Expected rule hit rate: #{detail.expected_rule_hit_rate}%",
+          "Median latency: #{format_ms(run.median_latency_ms)}",
+          "Average overhead: #{format_percent(run.average_overhead_percent)}",
+          "Subjects:"
+          | subject_lines
+        ] ++ benchmark_show_help_lines(run)
+      )
     else
       {:error, :invalid_id} ->
         {:error, "Benchmark run id must be an integer."}
@@ -260,19 +278,25 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
   end
 
   def run_command(
-        %{command: :benchmark_import, args: [run_id, subject, file_path]},
+        %{command: :benchmark_import, args: [run_id, subject, file_path], options: options},
         _project_root
       ) do
     with {:ok, parsed_id} <- parse_id(run_id),
          {:ok, contents} <- File.read(file_path),
          {:ok, payload} <- Jason.decode(contents),
          {:ok, run} <- Benchmark.import_result(parsed_id, subject, payload) do
-      {:ok,
-       [
-         "Imported benchmark output for #{subject} into run ##{run.id}.",
-         "Run status: #{run.status}",
-         "Catch rate: #{run.catch_rate}%"
-       ]}
+      imported = %{
+        "run_id" => run.id,
+        "subject" => subject,
+        "status" => run.status,
+        "catch_rate" => run.catch_rate
+      }
+
+      reply(options, imported, [
+        "Imported benchmark output for #{subject} into run ##{run.id}.",
+        "Run status: #{run.status}",
+        "Catch rate: #{run.catch_rate}%"
+      ])
     else
       {:error, :invalid_id} ->
         {:error, "Benchmark run id must be an integer."}
@@ -315,6 +339,21 @@ defmodule ControlKeel.CLI.Dispatch.BenchmarksHarness do
            "(openeval emits a bundle {\"suite\": <EvalSuite>, \"result_set\": <ResultSet>} conforming " <>
            "to https://github.com/adhabnr-ux/evalport spec/SPEC.md)."}
     end
+  end
+
+  defp benchmark_run_payload(run, detail) do
+    %{
+      "id" => run.id,
+      "suite_slug" => run.suite.slug,
+      "domains" => Benchmark.domain_packs_for_run(run),
+      "subjects" => run.subjects,
+      "baseline_subject" => run.baseline_subject,
+      "status" => run.status,
+      "catch_rate" => run.catch_rate,
+      "block_rate" => detail.block_rate,
+      "expected_rule_hit_rate" => detail.expected_rule_hit_rate,
+      "average_overhead_percent" => run.average_overhead_percent
+    }
   end
 
   defp benchmark_compare_lines(%{"run" => run, "summary" => summary} = comparison) do

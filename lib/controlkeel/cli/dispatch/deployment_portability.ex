@@ -13,16 +13,26 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
 
     case Skills.export("devin-runtime", root, scope: "export") do
       {:ok, plan} ->
-        {:ok,
-         [
-           "Prepared Devin runtime export.",
-           "Project root: #{snapshot["project_root"]}",
-           SetupAdvisor.detected_hosts_line(snapshot),
-           "Output: #{plan.output_dir}",
-           "Core loop: #{SetupAdvisor.core_loop()}"
-         ] ++
-           Enum.map(plan.instructions, &"  #{&1}") ++
-           maybe_line(SetupAdvisor.service_account_hint(snapshot), "  ")}
+        payload = %{
+          "runtime" => "devin",
+          "project_root" => snapshot["project_root"],
+          "output" => plan.output_dir,
+          "instructions" => plan.instructions
+        }
+
+        reply(
+          options,
+          payload,
+          [
+            "Prepared Devin runtime export.",
+            "Project root: #{snapshot["project_root"]}",
+            SetupAdvisor.detected_hosts_line(snapshot),
+            "Output: #{plan.output_dir}",
+            "Core loop: #{SetupAdvisor.core_loop()}"
+          ] ++
+            Enum.map(plan.instructions, &"  #{&1}") ++
+            maybe_line(SetupAdvisor.service_account_hint(snapshot), "  ")
+        )
 
       {:error, reason} ->
         {:error, "Failed to export Devin runtime bundle: #{inspect(reason)}"}
@@ -59,7 +69,13 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
             ] ++
             ["Generated files:", generator_lines]
 
-        {:ok, lines}
+        # File contents stay out: they are long and the text output only names them.
+        payload =
+          Map.update!(result, :generators, fn generators ->
+            Enum.map(generators, &Map.take(&1, [:name, :filename]))
+          end)
+
+        reply(options, payload, lines)
     end
   end
 
@@ -91,7 +107,10 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
                 " [#{fit}] " <> e.name <> " - " <> e.notes
             end)
 
-          {:ok, ["Hosting cost estimates (stack: #{stack}):", "" | lines]}
+          reply(options, %{"stack" => stack, "estimates" => estimates}, [
+            "Hosting cost estimates (stack: #{stack}):",
+            "" | lines
+          ])
       end
     end
   end
@@ -107,7 +126,7 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
           ["", "SSL Setup:", ""] ++
           Enum.map(guide.ssl_setup, &("  " <> &1))
 
-      {:ok, lines}
+      reply(options, Map.put(guide, :stack, stack), lines)
     end
   end
 
@@ -121,7 +140,7 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
           Enum.map(guide.steps, &("  " <> &1)) ++
           ["", "Rollback: #{guide.rollback}", "Backup: #{guide.backup_before}"]
 
-      {:ok, lines}
+      reply(options, guide, lines)
     end
   end
 
@@ -145,7 +164,7 @@ defmodule ControlKeel.CLI.Dispatch.DeploymentPortability do
             "Database: #{guide.database_scaling}"
           ]
 
-      {:ok, lines}
+      reply(options, guide, lines)
     end
   end
 end

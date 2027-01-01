@@ -26,6 +26,33 @@ defmodule ControlKeel.CLI.Capabilities do
     }
   end
 
+  def agent_commands_payload do
+    commands = Catalog.for_audience(:agent)
+
+    %{
+      "audience" => "agent",
+      "count" => length(commands),
+      "commands" =>
+        Enum.map(commands, &Map.put(command_payload(&1), "examples", own_examples(&1)))
+    }
+  end
+
+  # Examples are shared by a family, so some are for commands outside this list.
+  defp own_examples(entry) do
+    command = "controlkeel " <> (entry.path |> String.split(~r/ [<\[]/) |> hd())
+
+    case Enum.filter(entry.examples, &(&1 == command or String.starts_with?(&1, command <> " "))) do
+      [] -> ["controlkeel #{entry.path}"]
+      examples -> examples
+    end
+  end
+
+  def agent_commands_lines(payload) do
+    ["Commands an agent can run (#{payload["count"]}):"] ++
+      Enum.map(payload["commands"], &"  controlkeel #{&1["path"]}") ++
+      ["For machine-readable details: controlkeel agent-commands --json"]
+  end
+
   def lines(payload) do
     automation = payload["automation"]
 
@@ -49,6 +76,7 @@ defmodule ControlKeel.CLI.Capabilities do
       "command" => Atom.to_string(entry.command),
       "path" => entry.path,
       "family" => Atom.to_string(entry.family),
+      "audience" => Atom.to_string(entry.audience),
       "summary" => entry.summary,
       "examples" => entry.examples,
       "inputs" => Enum.map(entry.inputs, &to_string/1),

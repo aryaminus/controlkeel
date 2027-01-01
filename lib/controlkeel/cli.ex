@@ -47,6 +47,8 @@ defmodule ControlKeel.CLI do
   def parse(argv), do: Parser.parse(argv)
 
   defdelegate render_format(format, payload, text_fn), to: ControlKeel.CLI.Output
+  defdelegate reply(options, payload, lines), to: ControlKeel.CLI.Output
+  defdelegate reply_error(options, message, payload), to: ControlKeel.CLI.Output
 
   def app_required?(%{command: command}) when command in [:help, :version], do: false
   def app_required?(_parsed), do: true
@@ -83,7 +85,18 @@ defmodule ControlKeel.CLI do
       :ok ->
         0
 
+      {:error, message, %{} = details} when is_binary(message) ->
+        entry = Catalog.for_command(parsed.command)
+
+        json_error_printer.(
+          ControlKeel.CLI.Output.error_json(message, :command_error, entry, details)
+        )
+
+        1
+
       {:error, message} ->
+        message = if is_tuple(message), do: format_cli_error(message), else: message
+
         if json_mode?(parsed) do
           entry = Catalog.for_command(parsed.command)
           json_error_printer.(ControlKeel.CLI.Output.error_json(message, :command_error, entry))
@@ -124,35 +137,45 @@ defmodule ControlKeel.CLI do
   end
 
   # Commands whose JSON output is machine-to-machine data (export/import round-trips)
-  # and should NOT be wrapped in the success envelope.
+  # and should NOT be wrapped in the success envelope. Every other command gets one,
+  # with its text under "lines" if it has no structured data.
   @skip_envelope_commands ~w(obs_export obs_import audit_export)a
 
   def maybe_wrap_success_envelope(parsed, lines) do
-    options = Map.get(parsed, :options, %{})
-    json? = options[:json] == true or options[:format] == "json"
-    skip? = parsed.command in @skip_envelope_commands
+    options = Map.get(parsed, :options) || %{}
 
-    if json? and not skip? and is_list(lines) and length(lines) == 1 do
-      [line] = lines
+    if ControlKeel.CLI.Output.json_option?(options) and
+         parsed.command not in @skip_envelope_commands do
+      case decode_payload(List.wrap(lines)) do
+        {:ok, %{"status" => status, "data" => _}} when status in ["ok", "error"] ->
+          lines
 
-      if is_binary(line) and String.starts_with?(line, "{") do
-        case Jason.decode(line) do
-          {:ok, %{"status" => status, "data" => _}} when status in ["ok", "error"] ->
-            lines
+        {:ok, payload} ->
+          [success_envelope(parsed.command, payload)]
 
-          {:ok, payload} ->
-            command_path = catalog_path_for_command(parsed.command)
-            [ControlKeel.CLI.Output.success_json(command_path, payload, version: version())]
-
-          {:error, _} ->
-            lines
-        end
-      else
-        lines
+        :text ->
+          [success_envelope(parsed.command, %{"lines" => text_lines(lines)})]
       end
     else
       lines
     end
+  end
+
+  defp decode_payload(["{" <> _ = line]) do
+    case Jason.decode(line) do
+      {:ok, payload} -> {:ok, payload}
+      {:error, _} -> :text
+    end
+  end
+
+  defp decode_payload(_lines), do: :text
+
+  defp text_lines(lines), do: lines |> List.wrap() |> Enum.flat_map(&String.split(&1, "\n"))
+
+  defp success_envelope(command, payload) do
+    ControlKeel.CLI.Output.success_json(catalog_path_for_command(command), payload,
+      version: version()
+    )
   end
 
   def catalog_path_for_command(command) when is_atom(command) do
@@ -1433,9 +1456,10 @@ defmodule ControlKeel.CLI do
   end
 
   def observability_benchmark_dry_run?(options) do
-    if Map.has_key?(options, :dry_run),
-      do: options[:dry_run] == true,
-      else: options[:execute] != true
+    case options[:dry_run] do
+      nil -> options[:execute] != true
+      dry_run -> dry_run == true
+    end
   end
 
   def observability_benchmark_run_options(options, workspace_id) do
@@ -1869,6 +1893,11 @@ defmodule ControlKeel.CLI do
 
   def format_cli_error({:invalid_arguments, reason}), do: reason
   def format_cli_error({:policy_blocked, reason}), do: reason
+  def format_cli_error({:invalid_output_format, message}), do: message
+
+  def format_cli_error({:missing_option, option}),
+    do: "Missing required option --#{option}"
+
   def format_cli_error(:not_found), do: "not found"
   def format_cli_error(:invalid_id), do: "invalid id"
 

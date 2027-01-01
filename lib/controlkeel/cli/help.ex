@@ -704,6 +704,7 @@ defmodule ControlKeel.CLI.Help do
       "",
       "Command: controlkeel #{entry.path}",
       "Family: #{entry.family}",
+      "Audience: #{entry.audience}",
       "",
       entry.summary,
       "",
@@ -776,8 +777,29 @@ defmodule ControlKeel.CLI.Help do
 
     Topics (#{length(@topics)}):
     #{topics}
+
+    #{Enum.map_join(Catalog.audiences(), "\n\n", &audience_block/1)}
+
+    Run `controlkeel <command> --help` for one command.
     """
   end
+
+  defp audience_block(audience) do
+    commands = Catalog.for_audience(audience)
+
+    families =
+      commands
+      |> Enum.chunk_by(& &1.family)
+      |> Enum.map(fn [%{family: family} | _] = entries ->
+        "  #{family}: #{Enum.map_join(entries, ", ", & &1.path)}"
+      end)
+
+    Enum.join(["#{audience_title(audience)} (#{length(commands)}):" | families], "\n")
+  end
+
+  defp audience_title(:agent), do: "Commands for agents"
+  defp audience_title(:developer), do: "Commands for developers"
+  defp audience_title(:operator), do: "Commands for operators"
 
   defp query_help(query) do
     tokens = tokenize(query)

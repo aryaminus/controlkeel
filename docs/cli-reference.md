@@ -57,6 +57,33 @@ The audit log is also at `GET /api/v1/sessions/:id/audit-log`. If you need a PDF
 browser. `controlkeel audit export --workspace <slug>` (or `--org <slug>`, with `--sign` for a signature)
 is a separate export and writes JSON.
 
+## Who each command is for
+
+`controlkeel help` groups commands by audience: agents, developers and operators. To get only the commands
+an agent can run as part of its own work, with examples and safety notes:
+
+```bash
+controlkeel agent-commands --json
+```
+
+That list leaves out anything that approves or allows work, or changes identity, policy, budgets or
+credentials. It is a guide for choosing commands and does not block the others.
+
+## JSON output
+
+Every command accepts `--json`, except the ones that are interactive, keep running or only print help:
+`allow`, `login`, `serve`, `watch`, `worker start`, `mcp`, `help` and `version`. The output is one JSON object:
+
+```json
+{"status": "ok", "command": "org list", "data": {"orgs": []}, "version": "0.5.3"}
+```
+
+- A command that only prints instructions returns them as `data.lines`.
+- On failure, `status` is `error`, the message is in `error`, and the exit code is not zero. Commands
+  that run checks, such as `selfhost verify`, put the results in `details`.
+- `obs export`, `obs import` and `audit export` print the exported data without this wrapper.
+  `audit export --out <file> --json` uses the wrapper, because the export goes to the file.
+
 ## Drift rule
 
 If this page disagrees with `controlkeel help`, the binary wins.

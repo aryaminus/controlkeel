@@ -53,7 +53,10 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
     run_command(Map.put(parsed, :options, []), root)
   end
 
-  def run_command(%{command: :sandbox_config, options: %{adapter: adapter}}, _project_root) do
+  def run_command(
+        %{command: :sandbox_config, options: %{adapter: adapter} = options},
+        _project_root
+      ) do
     valid_adapters = Enum.map(ExecutionSandbox.supported_adapters(), & &1[:id])
 
     if adapter in valid_adapters do
@@ -64,7 +67,10 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
       File.mkdir_p!(Path.dirname(config_path))
       File.write!(config_path, Jason.encode!(updated, pretty: true) <> "\n")
 
-      {:ok, ["Execution sandbox set to: #{adapter}", "Config written to: #{config_path}"]}
+      reply(options, %{"adapter" => adapter, "config_path" => config_path}, [
+        "Execution sandbox set to: #{adapter}",
+        "Config written to: #{config_path}"
+      ])
     else
       {:error,
        "Unknown sandbox adapter: #{adapter}. Valid adapters: #{Enum.join(valid_adapters, ", ")}"}
@@ -80,9 +86,19 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
       {:ok, result} ->
         staged_count = length(Map.get(result, :staged_files, []))
 
+        payload = %{
+          "decision" => result.decision,
+          "summary" => result.summary,
+          "staged_files" => staged_count,
+          "findings" =>
+            Enum.map(result.findings, &Map.take(&1, [:severity, :rule_id, :plain_message]))
+        }
+
         case result.decision do
           "allow" ->
-            {:ok, ["No policy violations found in #{staged_count} staged file(s)."]}
+            reply(options, payload, [
+              "No policy violations found in #{staged_count} staged file(s)."
+            ])
 
           "warn" ->
             lines =
@@ -91,7 +107,7 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
                   "  [#{f.severity}] #{f.rule_id}: #{f.plain_message}"
                 end)
 
-            {:ok, lines}
+            reply(options, payload, lines)
 
           "block" ->
             lines =
@@ -100,7 +116,7 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
                   "  [#{f.severity}] #{f.rule_id}: #{f.plain_message}"
                 end)
 
-            {:error, Enum.join(lines, "\n")}
+            reply_error(options, Enum.join(lines, "\n"), payload)
         end
 
       {:error, reason} ->
@@ -114,10 +130,14 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
 
     case PreCommitHook.install(root, enforce: enforce) do
       {:ok, :installed} ->
-        {:ok, ["Pre-commit hook installed in .git/hooks/pre-commit"]}
+        reply(options, %{"outcome" => "installed"}, [
+          "Pre-commit hook installed in .git/hooks/pre-commit"
+        ])
 
       {:ok, :updated} ->
-        {:ok, ["Pre-commit hook updated in .git/hooks/pre-commit"]}
+        reply(options, %{"outcome" => "updated"}, [
+          "Pre-commit hook updated in .git/hooks/pre-commit"
+        ])
 
       {:error, :hook_exists} ->
         {:error, "A non-ControlKeel pre-commit hook already exists. Remove it first."}
@@ -129,13 +149,13 @@ defmodule ControlKeel.CLI.Dispatch.SandboxSecurityCodeMode do
 
     case PreCommitHook.uninstall(root) do
       {:ok, :uninstalled} ->
-        {:ok, ["Pre-commit hook removed."]}
+        reply(options, %{"outcome" => "removed"}, ["Pre-commit hook removed."])
 
       {:ok, :not_controlkeel_hook} ->
         {:error, "Existing hook is not a ControlKeel hook."}
 
       {:ok, :no_hook_found} ->
-        {:ok, ["No pre-commit hook found."]}
+        reply(options, %{"outcome" => "not_found"}, ["No pre-commit hook found."])
     end
   end
 end
