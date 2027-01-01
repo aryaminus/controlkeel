@@ -9,6 +9,16 @@ defmodule ControlKeelWeb.ObservabilityControllerTest do
   alias ControlKeel.Repo
 
   describe "GET /observability/sessions/:id/export.json (local mode)" do
+    test "hides secrets", %{conn: conn} do
+      secret = "sk-ant-" <> String.duplicate("a1B2", 8)
+      session = session_fixture(%{title: "key #{secret}"})
+
+      body = conn |> get(~p"/observability/sessions/#{session.id}/export.json") |> response(200)
+
+      assert body =~ "key "
+      refute body =~ secret
+    end
+
     test "exports the session envelope without authentication", %{conn: conn} do
       session = session_fixture()
 

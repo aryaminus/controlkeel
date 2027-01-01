@@ -1,6 +1,7 @@
 defmodule ControlKeel.CLI.Dispatch.Governance do
   @moduledoc false
 
+  alias ControlKeel.CLI.Person
   alias ControlKeel.Governance
   alias ControlKeel.Mission.FindingPlainEnglish, as: PlainEnglish
   alias ControlKeel.Project.Local
@@ -167,7 +168,11 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
          {:ok, parsed_id} <- parse_id(finding_id),
          finding when not is_nil(finding) <- Mission.get_finding(parsed_id),
          true <- finding.session_id == session.id || {:error, :wrong_session},
-         {:ok, updated} <- Mission.approve_finding(finding) do
+         {:ok, updated} <-
+           Mission.approve_finding(finding,
+             actor_source: Person.source(),
+             actor_identifier: System.get_env("USER") || "unknown"
+           ) do
       reply(options, Map.take(updated, [:id, :title, :status]), [
         "Approved finding ##{updated.id}: #{updated.title}"
       ])
@@ -534,20 +539,7 @@ defmodule ControlKeel.CLI.Dispatch.Governance do
     %{"id" => task.id, "title" => task.title, "status" => task.status, "resume_packet" => packet}
   end
 
-  # Agents run commands without a terminal, and most set one of these variables.
-  @agent_variables ~w(CLAUDECODE AI_AGENT CODEX_SANDBOX CURSOR_AGENT GEMINI_CLI OPENCODE)
-
-  defp require_person do
-    terminal? =
-      case :io.getopts(:standard_io) do
-        options when is_list(options) -> Keyword.get(options, :stdin, false) == true
-        _ -> false
-      end
-
-    if terminal? and not Enum.any?(@agent_variables, &System.get_env/1),
-      do: :ok,
-      else: {:error, :needs_person}
-  end
+  defp require_person, do: if(Person.present?(), do: :ok, else: {:error, :needs_person})
 
   defp confirm_allow(blocked) do
     IO.puts("""

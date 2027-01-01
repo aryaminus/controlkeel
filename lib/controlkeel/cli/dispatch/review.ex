@@ -1,6 +1,7 @@
 defmodule ControlKeel.CLI.Dispatch.Review do
   @moduledoc false
 
+  alias ControlKeel.CLI.Person
   alias ControlKeel.Governance
   alias ControlKeel.Governance.Socket, as: GovernanceSocket
   alias ControlKeel.Mission
@@ -208,7 +209,7 @@ defmodule ControlKeel.CLI.Dispatch.Review do
     with {:ok, parsed_id} <- parse_id(review_id),
          {:ok, decision} <- required_option(options, :decision, "--decision"),
          attrs <- review_response_attrs(options, decision),
-         {:ok, review} <- Mission.respond_review(parsed_id, attrs) do
+         {:ok, review} <- Mission.respond_review(parsed_id, attrs, actor_source: Person.source()) do
       payload =
         review_cli_payload(review, %{
           "message" => "responded",

@@ -19,7 +19,7 @@ defmodule ControlKeelWeb.ObservabilityController do
   }
 
   def export_session(conn, %{"id" => id}) do
-    case Telemetry.export_session(id) do
+    case Telemetry.export_session(id, redact: true) do
       {:ok, envelope} ->
         json(conn, envelope)
 

@@ -17,7 +17,7 @@ defmodule ControlKeelWeb.APIHelpers do
   def authorize_session_access(conn, session_id, scope) do
     with {:ok, parsed_id} <- parse_path_id(session_id),
          %{} = session <- Mission.get_session(parsed_id) do
-      authorize_workspace_for_conn(conn, session.workspace_id, scope)
+      authorize_record(conn, session.workspace_id, scope)
     else
       {:error, :invalid_integer} -> {:error, :not_found}
       nil -> {:error, :not_found}
@@ -27,7 +27,7 @@ defmodule ControlKeelWeb.APIHelpers do
   @doc false
   def authorize_finding_access(conn, finding, scope) do
     with %{} = session <- Mission.get_session(finding.session_id) do
-      authorize_workspace_for_conn(conn, session.workspace_id, scope)
+      authorize_record(conn, session.workspace_id, scope)
     else
       nil -> {:error, :not_found}
     end
@@ -38,10 +38,24 @@ defmodule ControlKeelWeb.APIHelpers do
     with {:ok, parsed_id} <- parse_path_id(task_id),
          %{} = task <- Mission.get_task(parsed_id),
          %{} = session <- Mission.get_session(task.session_id) do
-      authorize_workspace_for_conn(conn, session.workspace_id, scope)
+      authorize_record(conn, session.workspace_id, scope)
     else
       {:error, :invalid_integer} -> {:error, :not_found}
       nil -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Checks access to a stored record. One in another workspace answers
+  `:not_found`, so the reply does not reveal that it exists.
+  """
+  def authorize_record(conn, workspace_id, scope) do
+    case conn.assigns[:api_auth] do
+      %{type: :service_account, service_account: %{workspace_id: own}} when own != workspace_id ->
+        {:error, :not_found}
+
+      _ ->
+        authorize_workspace_for_conn(conn, workspace_id, scope)
     end
   end
 

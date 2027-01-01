@@ -9,6 +9,7 @@ defmodule ControlKeelWeb.ApiController do
   alias ControlKeel.Agent.AutonomyLoop
   alias ControlKeel.Benchmark
   alias ControlKeel.Budget
+  alias ControlKeel.Cloud.Redactor
   alias ControlKeel.Ops.Distribution
   alias ControlKeel.Governance
   alias ControlKeel.Intent
@@ -84,7 +85,7 @@ defmodule ControlKeelWeb.ApiController do
   def get_session(conn, %{"id" => id}) do
     with {:ok, session_id} <- parse_integer_param(id),
          %{} = session <- Mission.get_session(session_id),
-         :ok <- authorize_workspace_for_conn(conn, session.workspace_id, "sessions:read"),
+         :ok <- authorize_record(conn, session.workspace_id, "sessions:read"),
          %{} = context <- Mission.get_session_context(session_id) do
       json(conn, %{session: session_detail(context)})
     else
@@ -92,6 +93,9 @@ defmodule ControlKeelWeb.ApiController do
         conn |> put_status(:not_found) |> json(%{error: "session not found"})
 
       nil ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
+      {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "session not found"})
 
       {:error, :forbidden} ->
@@ -137,9 +141,12 @@ defmodule ControlKeelWeb.ApiController do
             conn |> put_status(:not_found) |> json(%{error: "review not found"})
 
           review ->
-            case authorize_workspace_for_conn(conn, review.session.workspace_id, "reviews:read") do
+            case authorize_record(conn, review.session.workspace_id, "reviews:read") do
               :ok ->
                 json(conn, %{review: review_summary(review)})
+
+              {:error, :not_found} ->
+                conn |> put_status(:not_found) |> json(%{error: "review not found"})
 
               {:error, :forbidden} ->
                 conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
@@ -188,7 +195,7 @@ defmodule ControlKeelWeb.ApiController do
   end
 
   def create_session(conn, params) do
-    attrs = session_create_attrs(params)
+    attrs = params |> session_create_attrs() |> limit_session_budget(conn)
 
     with :ok <-
            maybe_authorize_workspace_id(
@@ -335,7 +342,11 @@ defmodule ControlKeelWeb.ApiController do
               |> json(%{error: "invalid task", details: changeset_errors(changeset)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -449,7 +460,7 @@ defmodule ControlKeelWeb.ApiController do
           conn |> put_status(:not_found) |> json(%{error: "session not found"})
 
         session ->
-          with :ok <- authorize_workspace_for_conn(conn, session.workspace_id, "budget:read") do
+          with :ok <- authorize_record(conn, session.workspace_id, "budget:read") do
             rolling_24h = Budget.rolling_24h_spend_cents(session.id)
 
             json(conn, %{
@@ -461,7 +472,11 @@ defmodule ControlKeelWeb.ApiController do
               remaining_cents: max((session.budget_cents || 0) - (session.spent_cents || 0), 0)
             })
           else
-            {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+            {:error, :not_found} ->
+              conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
+            {:error, :forbidden} ->
+              conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
           end
       end
     else
@@ -504,7 +519,11 @@ defmodule ControlKeelWeb.ApiController do
               |> json(%{error: "task cannot be completed until its findings and proof are clear"})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "task not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   rescue
@@ -534,9 +553,12 @@ defmodule ControlKeelWeb.ApiController do
   def proof_bundle(conn, %{"task_id" => task_id}) do
     with {:ok, parsed_task_id} <- parse_integer_param(task_id),
          :ok <- authorize_task_access(conn, parsed_task_id, "proofs:read"),
-         {:ok, bundle} <- Mission.proof_bundle(parsed_task_id) do
-      json(conn, %{proof: bundle})
+         %{} = proof <- Mission.latest_proof_bundle_for_task(parsed_task_id) do
+      json(conn, %{proof: Redactor.redact_value(proof.bundle)})
     else
+      nil ->
+        conn |> put_status(:not_found) |> json(%{error: "proof not found"})
+
       {:error, :invalid_integer} ->
         conn |> put_status(:not_found) |> json(%{error: "task not found"})
 
@@ -563,13 +585,16 @@ defmodule ControlKeelWeb.ApiController do
   def get_proof(conn, %{"id" => id}) do
     with {:ok, proof_id} <- parse_integer_param(id),
          %{} = proof <- Mission.get_proof_bundle_with_context(proof_id),
-         :ok <- authorize_workspace_for_conn(conn, proof.session.workspace_id, "proofs:read") do
+         :ok <- authorize_record(conn, proof.session.workspace_id, "proofs:read") do
       json(conn, %{proof: proof_detail(proof)})
     else
       {:error, :invalid_integer} ->
         conn |> put_status(:not_found) |> json(%{error: "proof not found"})
 
       nil ->
+        conn |> put_status(:not_found) |> json(%{error: "proof not found"})
+
+      {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "proof not found"})
 
       {:error, :forbidden} ->
@@ -615,7 +640,7 @@ defmodule ControlKeelWeb.ApiController do
         {:ok, run} ->
           conn
           |> put_status(:created)
-          |> json(%{run: benchmark_run_detail(run)})
+          |> json(%{run: Redactor.redact_value(benchmark_run_detail(run))})
 
         {:error, :suite_not_found} ->
           conn |> put_status(:not_found) |> json(%{error: "benchmark suite not found"})
@@ -636,7 +661,7 @@ defmodule ControlKeelWeb.ApiController do
   def get_benchmark_run(conn, %{"id" => id}) do
     case fetch_authorized_benchmark_run(conn, id) do
       {:ok, run} ->
-        json(conn, %{run: benchmark_run_detail(run)})
+        json(conn, %{run: Redactor.redact_value(benchmark_run_detail(run))})
 
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
@@ -649,7 +674,7 @@ defmodule ControlKeelWeb.ApiController do
   def compare_benchmark_run(conn, %{"id" => id}) do
     with {:ok, _run} <- fetch_authorized_benchmark_run(conn, id),
          {:ok, comparison} <- Benchmark.compare_run(id) do
-      json(conn, %{comparison: comparison})
+      json(conn, %{comparison: Redactor.redact_value(comparison)})
     else
       {:error, :not_found} ->
         conn |> put_status(:not_found) |> json(%{error: "benchmark run not found"})
@@ -665,7 +690,7 @@ defmodule ControlKeelWeb.ApiController do
     with {:ok, run_id} <- parse_integer_param(id),
          {:ok, _run} <- fetch_authorized_benchmark_run(conn, run_id),
          {:ok, run} <- Benchmark.import_result(run_id, subject, attrs) do
-      json(conn, %{run: benchmark_run_detail(run)})
+      json(conn, %{run: Redactor.redact_value(benchmark_run_detail(run))})
     else
       {:error, :invalid_integer} ->
         conn |> put_status(:unprocessable_entity) |> json(%{error: "invalid benchmark run id"})
@@ -719,10 +744,10 @@ defmodule ControlKeelWeb.ApiController do
             "content-disposition",
             "attachment; filename=\"benchmark-run-#{run_id}.csv\""
           )
-          |> send_resp(200, output)
+          |> send_resp(200, Redactor.redact_value(output))
 
         _other ->
-          json(conn, Jason.decode!(output))
+          json(conn, output |> Jason.decode!() |> Redactor.redact_value())
       end
     else
       {:error, :invalid_integer} ->
@@ -798,7 +823,7 @@ defmodule ControlKeelWeb.ApiController do
   def archive_memory(conn, %{"id" => id}) do
     with {:ok, parsed_id} <- parse_integer_param(id),
          %{} = record <- Memory.get_record(parsed_id),
-         :ok <- authorize_workspace_for_conn(conn, record.workspace_id, "memory:write"),
+         :ok <- authorize_record(conn, record.workspace_id, "memory:write"),
          {:ok, archived} <- Memory.archive_record(record) do
       json(conn, %{memory: %{id: archived.id, archived_at: archived.archived_at}})
     else
@@ -853,7 +878,11 @@ defmodule ControlKeelWeb.ApiController do
               |> json(%{error: "invalid memory", details: changeset_errors(changeset)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
 
       _ ->
@@ -1181,7 +1210,7 @@ defmodule ControlKeelWeb.ApiController do
 
       account ->
         with :ok <-
-               authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:write") do
+               authorize_record(conn, account.workspace_id, "service_accounts:write") do
           actor = api_audit_actor(conn)
 
           case Platform.rotate_agent_identity_token(String.to_integer(id),
@@ -1208,7 +1237,11 @@ defmodule ControlKeelWeb.ApiController do
               conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "service account not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -1229,7 +1262,7 @@ defmodule ControlKeelWeb.ApiController do
 
       account ->
         with :ok <-
-               authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:write") do
+               authorize_record(conn, account.workspace_id, "service_accounts:write") do
           actor = api_audit_actor(conn)
 
           case Platform.revoke_agent_identity(String.to_integer(id), actor: actor) do
@@ -1243,7 +1276,11 @@ defmodule ControlKeelWeb.ApiController do
               conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "service account not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -1280,7 +1317,7 @@ defmodule ControlKeelWeb.ApiController do
 
       account ->
         with :ok <-
-               authorize_workspace_for_conn(conn, account.workspace_id, "service_accounts:read") do
+               authorize_record(conn, account.workspace_id, "service_accounts:read") do
           events = Platform.list_nhi_audit_events(String.to_integer(id))
 
           json(conn, %{
@@ -1296,7 +1333,11 @@ defmodule ControlKeelWeb.ApiController do
               end)
           })
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "service account not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -1438,7 +1479,7 @@ defmodule ControlKeelWeb.ApiController do
         conn |> put_status(:not_found) |> json(%{error: "webhook not found"})
 
       webhook ->
-        with :ok <- authorize_workspace_for_conn(conn, webhook.workspace_id, "webhooks:write") do
+        with :ok <- authorize_record(conn, webhook.workspace_id, "webhooks:write") do
           case Platform.replay_webhook(String.to_integer(id)) do
             {:ok, delivery} ->
               json(conn, %{delivery: delivery_summary(delivery)})
@@ -1450,7 +1491,11 @@ defmodule ControlKeelWeb.ApiController do
               conn |> put_status(:unprocessable_entity) |> json(%{error: inspect(reason)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "webhook not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -1544,6 +1589,9 @@ defmodule ControlKeelWeb.ApiController do
       {:error, :project_root_not_authorized} ->
         conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
 
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 
@@ -1572,6 +1620,9 @@ defmodule ControlKeelWeb.ApiController do
     else
       {:error, :project_root_not_authorized} ->
         conn |> put_status(:forbidden) |> json(%{error: "project_root not authorized"})
+
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
 
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
@@ -1608,6 +1659,9 @@ defmodule ControlKeelWeb.ApiController do
            }) do
       json(conn, %{release: readiness})
     else
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 
@@ -2117,6 +2171,33 @@ defmodule ControlKeelWeb.ApiController do
     |> Map.put("metadata", metadata)
   end
 
+  # A service account can't give itself more to spend than its workspace has, or
+  # change what was spent. A budget of 0 means no limit.
+  defp limit_session_budget(attrs, conn) do
+    case conn.assigns[:api_auth] do
+      %{type: :service_account, service_account: %{workspace_id: workspace_id}} ->
+        limit = Repo.get!(Mission.Workspace, workspace_id).budget_cents
+        attrs = Map.put(attrs, "spent_cents", 0)
+
+        if limit in [nil, 0],
+          do: attrs,
+          else:
+            Enum.reduce(~w(budget_cents daily_budget_cents), attrs, fn key, attrs ->
+              Map.put(attrs, key, within_budget(attrs[key], limit))
+            end)
+
+      _ ->
+        attrs
+    end
+  end
+
+  defp within_budget(requested, limit) do
+    case parse_integer_param(requested) do
+      {:ok, cents} when cents > 0 -> min(cents, limit)
+      _ -> limit
+    end
+  end
+
   defp normalize_session_metadata(value) when is_map(value), do: value
   defp normalize_session_metadata(_value), do: %{}
 
@@ -2160,7 +2241,7 @@ defmodule ControlKeelWeb.ApiController do
       open_findings_count: proof.open_findings_count,
       blocked_findings_count: proof.blocked_findings_count,
       approved_findings_count: proof.approved_findings_count,
-      bundle: proof.bundle
+      bundle: Redactor.redact_value(proof.bundle)
     })
   end
 
@@ -2510,7 +2591,7 @@ defmodule ControlKeelWeb.ApiController do
 
       {session_id, _account} when is_integer(session_id) ->
         with %{} = session <- Mission.get_session(session_id),
-             :ok <- authorize_workspace_for_conn(conn, session.workspace_id, "memory:read") do
+             :ok <- authorize_record(conn, session.workspace_id, "memory:read") do
           {:ok,
            %{
              workspace_id: session.workspace_id,
@@ -2520,7 +2601,7 @@ defmodule ControlKeelWeb.ApiController do
            }}
         else
           nil -> {:error, :not_found}
-          {:error, :forbidden} -> {:error, :forbidden}
+          {:error, reason} -> {:error, reason}
         end
     end
   end

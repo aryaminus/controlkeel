@@ -286,40 +286,31 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
       assert %{"error" => %{"code" => -32001}} = json_response(conn, 403)
     end
 
-    test "returns 403 when the session is outside the service-account workspace", %{conn: conn} do
-      other_session = session_fixture()
+    test "another workspace's session answers like one that does not exist" do
+      call = hosted_context_call(workspace_fixture().id)
 
-      workspace = workspace_fixture()
+      assert call.(%{session_id: session_fixture().id}) == call.(%{session_id: 987_654_321})
+      assert call.(%{session_id: 987_654_321})["error"]["message"] =~ "Session not found"
+    end
 
-      %{service_account: account, token: secret} =
-        service_account_fixture(%{
-          workspace_id: workspace.id,
-          scopes: "mcp:access context:read"
-        })
+    @tag :tmp_dir
+    test "never falls back to another workspace's project on the server", %{tmp_dir: root} do
+      {:ok, _binding, :created} = ControlKeel.Project.Local.init(%{}, root)
+      {:ok, _binding, session} = ControlKeel.Project.Local.load(root)
+      previous = System.get_env("CONTROLKEEL_PROJECT_ROOT")
+      System.put_env("CONTROLKEEL_PROJECT_ROOT", root)
 
-      token =
-        request_access_token(
-          ProtocolAccess.oauth_client_id(account),
-          secret,
-          "mcp",
-          "mcp:access context:read"
-        )
+      on_exit(fn ->
+        if previous,
+          do: System.put_env("CONTROLKEEL_PROJECT_ROOT", previous),
+          else: System.delete_env("CONTROLKEEL_PROJECT_ROOT")
+      end)
 
-      conn =
-        conn
-        |> put_req_header("authorization", "Bearer #{token}")
-        |> post("/mcp", %{
-          jsonrpc: "2.0",
-          id: 4,
-          method: "tools/call",
-          params: %{
-            name: "ck_context",
-            arguments: %{session_id: other_session.id}
-          }
-        })
+      foreign = hosted_context_call(workspace_fixture().id)
+      assert foreign.(%{})["error"]["message"] =~ "`session_id` is required"
 
-      assert conn.status == 403
-      assert %{"error" => %{"code" => -32001}} = json_response(conn, 403)
+      own = hosted_context_call(session.workspace_id)
+      refute inspect(own.(%{})) =~ "`session_id` is required"
     end
 
     test "refuses server paths, skill installs and clearing findings" do
@@ -579,5 +570,27 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
       })
 
     json_response(conn, 200)["access_token"]
+  end
+
+  defp hosted_context_call(workspace_id) do
+    scopes = "mcp:access context:read"
+
+    %{service_account: account, token: secret} =
+      service_account_fixture(%{workspace_id: workspace_id, scopes: scopes})
+
+    token =
+      request_access_token(ProtocolAccess.oauth_client_id(account), secret, "mcp", scopes)
+
+    fn arguments ->
+      build_conn()
+      |> put_req_header("authorization", "Bearer #{token}")
+      |> post("/mcp", %{
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: %{name: "ck_context", arguments: arguments}
+      })
+      |> json_response(200)
+    end
   end
 end

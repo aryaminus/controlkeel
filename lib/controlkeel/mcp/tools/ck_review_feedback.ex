@@ -69,12 +69,16 @@ defmodule ControlKeel.MCP.Tools.CkReviewFeedback do
   end
 
   defp respond_review(review, _decision, arguments) do
-    Mission.respond_review(review, %{
-      "decision" => Map.get(arguments, "decision"),
-      "feedback_notes" => Map.get(arguments, "feedback_notes"),
-      "annotations" => Map.get(arguments, "annotations"),
-      "reviewed_by" => Map.get(arguments, "reviewed_by", "mcp")
-    })
+    Mission.respond_review(
+      review,
+      %{
+        "decision" => Map.get(arguments, "decision"),
+        "feedback_notes" => Map.get(arguments, "feedback_notes"),
+        "annotations" => Map.get(arguments, "annotations"),
+        "reviewed_by" => Map.get(arguments, "reviewed_by", "mcp")
+      },
+      actor_source: "mcp"
+    )
   end
 
   defp fallback_review(review_id) do

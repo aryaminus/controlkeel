@@ -73,7 +73,11 @@ defmodule ControlKeelWeb.API.FindingController do
               |> json(%{error: "unknown action", valid_actions: ~w(approve reject escalate)})
           end
         else
-          {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+          {:error, :not_found} ->
+            conn |> put_status(:not_found) |> json(%{error: "finding not found"})
+
+          {:error, :forbidden} ->
+            conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
         end
     end
   end
@@ -106,6 +110,9 @@ defmodule ControlKeelWeb.API.FindingController do
          {:ok, finding} <- Mission.create_finding(attrs) do
       conn |> put_status(:created) |> json(%{finding: finding_summary(finding)})
     else
+      {:error, :not_found} ->
+        conn |> put_status(:not_found) |> json(%{error: "session not found"})
+
       {:error, :forbidden} ->
         conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
 

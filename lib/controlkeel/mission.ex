@@ -533,16 +533,16 @@ defmodule ControlKeel.Mission do
     end
   end
 
-  def respond_review(review_or_id, attrs)
+  def respond_review(review_or_id, attrs, opts \\ [])
 
-  def respond_review(review_id, attrs) when is_integer(review_id) do
+  def respond_review(review_id, attrs, opts) when is_integer(review_id) do
     case get_review(review_id) do
       nil -> {:error, :not_found}
-      review -> respond_review(review, attrs)
+      review -> respond_review(review, attrs, opts)
     end
   end
 
-  def respond_review(%Review{} = review, attrs) do
+  def respond_review(%Review{} = review, attrs, opts) do
     with {:ok, normalized} <- normalize_review_response(attrs) do
       review_attrs = merge_review_response_attrs(review, normalized.review_attrs)
 
@@ -551,7 +551,8 @@ defmodule ControlKeel.Mission do
       |> Multi.run(:review_audit_event, fn _repo, %{review: updated} ->
         Accounts.record_review_decision_event(updated, %{
           event_type: normalized.decision,
-          actor_source: Map.get(review_attrs, "reviewed_by"),
+          # `reviewed_by` is only what the caller said.
+          actor_source: opts[:actor_source] || Map.get(review_attrs, "reviewed_by"),
           actor_identifier: Map.get(review_attrs, "reviewed_by"),
           note: Map.get(review_attrs, "feedback_notes"),
           recorded_at: Map.get(review_attrs, "responded_at")

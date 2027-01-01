@@ -8,7 +8,9 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
   alias ControlKeel.MCP.Arguments
   alias ControlKeel.MCP.Protocol
   alias ControlKeel.Mission
+  alias ControlKeel.MCP.Tools.ReviewHelpers
   alias ControlKeel.Platform.ServiceAccount
+  alias ControlKeel.Project.Local
   alias ControlKeel.Mcp.ProtocolAccess
   alias ControlKeel.Governance.SecurityWorkflow
   alias ControlKeelWeb.Endpoint
@@ -377,65 +379,62 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
        when tool_name in @own_workspace_tools,
        do: :ok
 
-  defp verify_workspace_scope(%ServiceAccount{} = service_account, _tool_name, arguments)
+  defp verify_workspace_scope(%ServiceAccount{} = service_account, tool_name, arguments)
        when is_map(arguments) do
-    with :ok <- maybe_verify_session_workspace(service_account, Map.get(arguments, "session_id")),
-         :ok <- maybe_verify_task_workspace(service_account, Map.get(arguments, "task_id")),
-         :ok <- maybe_verify_review_workspace(service_account, Map.get(arguments, "review_id")),
-         :ok <-
-           maybe_verify_workspace_argument(service_account, Map.get(arguments, "workspace_id")) do
-      :ok
+    with :ok <- verify_session_argument(service_account, tool_name, arguments["session_id"]),
+         :ok <- verify_record(service_account, "task_id", arguments, &Mission.get_task/1),
+         :ok <- verify_record(service_account, "review_id", arguments, &Mission.get_review/1) do
+      maybe_verify_workspace_argument(service_account, Map.get(arguments, "workspace_id"))
     end
   end
 
-  defp maybe_verify_session_workspace(_service_account, nil), do: :ok
+  # Without a session, tools use the project this server was started in. That is
+  # only the caller's if it is in the caller's workspace.
+  defp verify_session_argument(service_account, tool_name, nil) do
+    if takes_session?(tool_name) and server_bound_elsewhere?(service_account),
+      do: {:error, {:invalid_arguments, "`session_id` is required"}},
+      else: :ok
+  end
 
-  defp maybe_verify_session_workspace(%ServiceAccount{} = service_account, session_id) do
-    with {:ok, parsed_id} <- Arguments.normalize_integer(session_id, "session_id"),
-         %{workspace_id: workspace_id} <- Mission.get_session(parsed_id) do
-      if workspace_id == service_account.workspace_id do
-        :ok
-      else
-        {:error, {:forbidden, "Session access is outside the service account workspace."}}
-      end
-    else
-      {:error, reason} -> {:error, reason}
-      nil -> :ok
+  defp verify_session_argument(service_account, _tool_name, session_id) do
+    with {:ok, id} <- Arguments.normalize_integer(session_id, "session_id") do
+      own_session(service_account, Mission.get_session(id), "Session not found")
     end
   end
 
-  defp maybe_verify_task_workspace(_service_account, nil), do: :ok
+  defp verify_record(service_account, key, arguments, fetch) do
+    missing = if key == "task_id", do: "Task not found", else: "Review not found"
 
-  defp maybe_verify_task_workspace(%ServiceAccount{} = service_account, task_id) do
-    with {:ok, parsed_id} <- Arguments.normalize_integer(task_id, "task_id"),
-         %{session_id: session_id} <- Mission.get_task(parsed_id),
-         %{workspace_id: workspace_id} <- Mission.get_session(session_id) do
-      if workspace_id == service_account.workspace_id do
-        :ok
-      else
-        {:error, {:forbidden, "Task access is outside the service account workspace."}}
-      end
+    with value when not is_nil(value) <- Map.get(arguments, key),
+         {:ok, id} <- Arguments.normalize_integer(value, key) do
+      record = fetch.(id)
+      own_session(service_account, record && Mission.get_session(record.session_id), missing)
     else
-      {:error, reason} -> {:error, reason}
       nil -> :ok
+      {:error, reason} -> {:error, reason}
     end
   end
 
-  defp maybe_verify_review_workspace(_service_account, nil), do: :ok
+  # A record in another workspace answers like one that does not exist.
+  defp own_session(%ServiceAccount{workspace_id: id}, %{workspace_id: id}, _missing), do: :ok
+  defp own_session(_account, _session, missing), do: {:error, {:invalid_arguments, missing}}
 
-  defp maybe_verify_review_workspace(%ServiceAccount{} = service_account, review_id) do
-    with {:ok, parsed_id} <- Arguments.normalize_integer(review_id, "review_id"),
-         %{session_id: session_id} <- Mission.get_review(parsed_id),
-         %{workspace_id: workspace_id} <- Mission.get_session(session_id) do
-      if workspace_id == service_account.workspace_id do
-        :ok
-      else
-        {:error, {:forbidden, "Review access is outside the service account workspace."}}
+  defp takes_session?(tool_name) do
+    Enum.any?(Protocol.tool_schemas(), fn tool ->
+      tool["name"] == tool_name and
+        is_map_key(get_in(tool, ["inputSchema", "properties"]) || %{}, "session_id")
+    end)
+  end
+
+  defp server_bound_elsewhere?(%ServiceAccount{workspace_id: workspace_id}) do
+    [File.cwd!(), ReviewHelpers.resolved_project_root()]
+    |> Enum.uniq()
+    |> Enum.any?(fn root ->
+      case Local.load(root) do
+        {:ok, _binding, session} -> session.workspace_id != workspace_id
+        _ -> false
       end
-    else
-      {:error, reason} -> {:error, reason}
-      nil -> :ok
-    end
+    end)
   end
 
   defp maybe_verify_workspace_argument(_service_account, nil), do: :ok

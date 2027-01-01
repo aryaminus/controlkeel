@@ -1358,6 +1358,7 @@ defmodule ControlKeelWeb.ApiControllerTest do
   describe "GET /api/v1/proof/:task_id" do
     test "returns proof bundle for a task", %{conn: conn} do
       task = task_fixture(%{status: "done"})
+      proof_bundle_fixture(%{task: task})
 
       conn = get(conn, ~p"/api/v1/proof/#{task.id}")
       body = json_response(conn, 200)
@@ -1367,6 +1368,24 @@ defmodule ControlKeelWeb.ApiControllerTest do
       assert Map.has_key?(proof, "security_findings")
       assert Map.has_key?(proof, "compliance_attestations")
       assert proof["decomposition"]["session"]["strategy"] == "bounded_recursive_delivery_v1"
+    end
+
+    test "does not create a proof", %{conn: conn} do
+      task = task_fixture(%{status: "done"})
+
+      assert conn |> get(~p"/api/v1/proof/#{task.id}") |> json_response(404)
+      assert Mission.latest_proof_bundle_for_task(task.id) == nil
+    end
+
+    test "hides secrets in the bundle", %{conn: conn} do
+      secret = "sk-ant-" <> String.duplicate("a1B2", 8)
+      proof = proof_bundle_fixture()
+      bundle = Map.put(proof.bundle, "note", "key #{secret}")
+      proof |> Ecto.Changeset.change(bundle: bundle) |> ControlKeel.Repo.update!()
+
+      for path <- [~p"/api/v1/proof/#{proof.task_id}", ~p"/api/v1/proofs/#{proof.id}"] do
+        refute conn |> get(path) |> response(200) =~ secret
+      end
     end
 
     test "returns 404 for unknown task", %{conn: conn} do
@@ -1610,7 +1629,7 @@ defmodule ControlKeelWeb.ApiControllerTest do
         |> put_req_header("authorization", "Bearer #{token}")
         |> get(~p"/api/v1/sessions/#{other_session.id}/graph")
 
-      assert %{"error" => "forbidden"} = json_response(conn, 403)
+      assert %{"error" => "session not found"} = json_response(conn, 404)
     end
   end
 

@@ -34,7 +34,7 @@ column covers pages. A page can have controls that the route list does not show.
 | Release and deployment | required | optional | forbidden | required | required | The release check is shared. The MCP tool reads and writes project files, so it stays local. |
 | Memory | required | required | required | required | optional | Agents write and search it. |
 | Budget and spend | required | required | required | required | optional | Agents check what is left before they spend. |
-| Budget caps | required | forbidden | forbidden | forbidden | required | The spender must not set the limit. This means an organization's cap; a session gets its own budget when it is created. |
+| Budget caps | required | forbidden | forbidden | forbidden | required | The spender must not set the limit. This means an organization's cap; a session gets its own budget when it is created, and a service account can't set it above the workspace's. |
 | Membership and roles | required | forbidden | forbidden | forbidden | required | Decides who has access. |
 | Organizations and workspaces | required | forbidden | forbidden | forbidden | required | Creates the boundary that access checks rely on. |
 | Policy sets | required | forbidden | forbidden | optional | required | An agent must not write its own rules over MCP. The API needs `policy_sets:write`. |

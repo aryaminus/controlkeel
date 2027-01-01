@@ -91,6 +91,8 @@ Endpoints:
 - Providers: `GET /api/v1/providers`, `GET /api/v1/providers/status`, `POST /api/v1/providers/default`
 - Skills: `GET /api/v1/skills`, `GET /api/v1/skills/targets`, `POST /api/v1/skills/export`, `POST /api/v1/skills/install`, `GET /api/v1/skills/token-audit`, `POST /api/v1/skills/token-audit`, `POST /api/v1/skills/prune-duplicates`, `GET /api/v1/skills/download-bundle`, `GET /api/v1/skills/:name`
 
+A record in another workspace returns 404, like one that does not exist. Proof and benchmark content has secrets redacted. `GET /api/v1/proof/:task_id` returns the latest proof of a task, or 404 if it has none yet.
+
 The observability endpoints return the same JSON as the matching `controlkeel obs` command. They cover the caller's own workspace, and secrets are redacted. `status` is the workspace overview. `recommendations` and `loop` leave out the audit of local rule and skill files. A session in another workspace returns 404, like one that does not exist.
 
 | Endpoints under `/api/v1/observability` | Scope |

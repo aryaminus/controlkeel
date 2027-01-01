@@ -220,7 +220,7 @@ defmodule ControlKeelWeb.ApiScopeTest do
         token = service_account!(ws_a)
 
         conn = build_conn() |> put_req_header("authorization", "Bearer #{token}")
-        assert conn |> post("/api/v1/tasks/#{task.id}/#{unquote(action)}") |> json_response(403)
+        assert conn |> post("/api/v1/tasks/#{task.id}/#{unquote(action)}") |> json_response(404)
         assert Mission.get_task(task.id).status == task.status
 
         conn = build_conn() |> put_req_header("authorization", "Bearer #{token}")
@@ -237,7 +237,7 @@ defmodule ControlKeelWeb.ApiScopeTest do
     token = service_account!(ws_a)
 
     conn = build_conn() |> put_req_header("authorization", "Bearer #{token}")
-    assert conn |> get("/api/v1/context", %{session_id: session_b.id}) |> json_response(403)
+    assert conn |> get("/api/v1/context", %{session_id: session_b.id}) |> json_response(404)
 
     conn = build_conn() |> put_req_header("authorization", "Bearer #{token}")
     assert conn |> get("/api/v1/context") |> json_response(403)
@@ -503,25 +503,25 @@ defmodule ControlKeelWeb.ApiScopeTest do
       resp =
         conn
         |> get("/api/v1/memory/search?q=private&session_id=#{session_b.id}")
-        |> json_response(403)
+        |> json_response(404)
 
-      assert resp["error"] == "forbidden"
+      assert resp["error"] =~ "not found"
 
       resp =
         recycle(conn)
         |> put_req_header(elem(auth_header(token_a), 0), elem(auth_header(token_a), 1))
         |> post("/api/v1/memory", %{session_id: session_b.id, memory: "should not write"})
-        |> json_response(403)
+        |> json_response(404)
 
-      assert resp["error"] == "forbidden"
+      assert resp["error"] =~ "not found"
 
       resp =
         recycle(conn)
         |> put_req_header(elem(auth_header(token_a), 0), elem(auth_header(token_a), 1))
         |> delete("/api/v1/memory/#{record_b.id}")
-        |> json_response(403)
+        |> json_response(404)
 
-      assert resp["error"] == "forbidden"
+      assert resp["error"] =~ "not found"
     end
   end
 
@@ -534,40 +534,51 @@ defmodule ControlKeelWeb.ApiScopeTest do
       finding_b = finding!(session_b)
       review_b = review!(session_b, task_b)
       {:ok, proof_b} = Mission.generate_proof_bundle(task_b.id)
+
+      {:ok, %{service_account: other_account}} =
+        ControlKeel.Platform.create_service_account(ws_b.id, %{"name" => "b", "scopes" => "admin"})
+
       token_a = service_account!(ws_a)
 
       authed = put_req_header(conn, elem(auth_header(token_a), 0), elem(auth_header(token_a), 1))
 
-      forbidden_requests = [
-        {:get, "/api/v1/sessions/#{session_b.id}", nil},
-        {:post, "/api/v1/sessions/#{session_b.id}/tasks", %{title: "nope"}},
-        {:patch, "/api/v1/tasks/#{task_b.id}", %{status: "done"}},
-        {:post, "/api/v1/tasks/#{task_b.id}/run", %{}},
-        {:post, "/api/v1/sessions/#{session_b.id}/run", %{}},
-        {:post, "/api/v1/findings", %{session_id: session_b.id, plain_message: "nope"}},
-        {:post, "/api/v1/findings/#{finding_b.id}/action", %{action: "approve"}},
-        {:get, "/api/v1/budget?session_id=#{session_b.id}", nil},
-        {:get, "/api/v1/proof/#{task_b.id}", nil},
-        {:get, "/api/v1/proofs/#{proof_b.id}", nil},
-        {:post, "/api/v1/reviews", %{session_id: session_b.id, submission_body: "nope"}},
-        {:get, "/api/v1/reviews/#{review_b.id}", nil},
-        {:post, "/api/v1/reviews/#{review_b.id}/respond", %{decision: "approved"}}
+      # Each is sent for workspace B's record and for one that does not exist.
+      requests = [
+        {:get, session_b.id, &"/api/v1/sessions/#{&1}", nil},
+        {:post, session_b.id, &"/api/v1/sessions/#{&1}/tasks", fn _ -> %{title: "nope"} end},
+        {:patch, task_b.id, &"/api/v1/tasks/#{&1}", fn _ -> %{status: "done"} end},
+        {:post, task_b.id, &"/api/v1/tasks/#{&1}/run", nil},
+        {:post, session_b.id, &"/api/v1/sessions/#{&1}/run", nil},
+        {:post, session_b.id, fn _ -> "/api/v1/findings" end,
+         &%{session_id: &1, plain_message: "nope"}},
+        {:post, finding_b.id, &"/api/v1/findings/#{&1}/action", fn _ -> %{action: "approve"} end},
+        {:get, session_b.id, &"/api/v1/budget?session_id=#{&1}", nil},
+        {:get, task_b.id, &"/api/v1/proof/#{&1}", nil},
+        {:get, proof_b.id, &"/api/v1/proofs/#{&1}", nil},
+        {:get, session_b.id, &"/api/v1/memory/search?q=x&session_id=#{&1}", nil},
+        {:get, session_b.id, &"/api/v1/context?session_id=#{&1}", nil},
+        {:post, session_b.id, fn _ -> "/api/v1/reviews" end,
+         &%{session_id: &1, submission_body: "nope"}},
+        {:get, review_b.id, &"/api/v1/reviews/#{&1}", nil},
+        {:post, other_account.id, &"/api/v1/service-accounts/#{&1}/rotate", nil},
+        {:get, other_account.id, &"/api/v1/service-accounts/#{&1}/events", nil},
+        {:delete, other_account.id, &"/api/v1/service-accounts/#{&1}", nil},
+        {:post, review_b.id, &"/api/v1/reviews/#{&1}/respond",
+         fn _ -> %{decision: "approved"} end}
       ]
 
-      Enum.each(forbidden_requests, fn {method, path, body} ->
-        conn =
-          recycle(authed)
-          |> put_req_header(elem(auth_header(token_a), 0), elem(auth_header(token_a), 1))
-
-        conn =
-          case method do
-            :get -> get(conn, path)
-            :post -> post(conn, path, body || %{})
-            :patch -> patch(conn, path, body || %{})
+      for {method, id, path, body} <- requests do
+        [foreign, missing] =
+          for id <- [id, 987_654_321] do
+            authed
+            |> recycle()
+            |> put_req_header(elem(auth_header(token_a), 0), elem(auth_header(token_a), 1))
+            |> dispatch(@endpoint, method, path.(id), body && body.(id))
+            |> json_response(404)
           end
 
-        assert %{"error" => "forbidden"} = json_response(conn, 403), path
-      end)
+        assert foreign == missing, path.(id)
+      end
     end
   end
 end

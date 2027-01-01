@@ -142,6 +142,40 @@ defmodule ControlKeelWeb.ApiServiceAccountLimitsTest do
     assert token
            |> as_account()
            |> post("/api/v1/validate", body.(foreign.id))
-           |> json_response(403)
+           |> json_response(404)
+  end
+
+  test "a service account can't raise a session's budget past its workspace's" do
+    create = fn limit, asked ->
+      workspace = workspace_fixture(%{budget_cents: limit})
+      %{token: token} = account(workspace.id, "sessions:write")
+
+      attrs = %{
+        workspace_id: workspace.id,
+        title: "t",
+        objective: "o",
+        risk_tier: "high",
+        status: "in_progress",
+        execution_brief: %{}
+      }
+
+      %{"session" => %{"id" => id}} =
+        token
+        |> as_account()
+        |> post("/api/v1/sessions", Map.merge(attrs, asked))
+        |> json_response(201)
+
+      session = ControlKeel.Mission.get_session(id)
+      {session.budget_cents, session.daily_budget_cents, session.spent_cents}
+    end
+
+    # 0 means no limit, so it counts as asking for more.
+    for asked <- [9_999_999, 0, -5, "x"] do
+      assert create.(500, %{budget_cents: asked, daily_budget_cents: asked, spent_cents: -900}) ==
+               {500, 500, 0}
+    end
+
+    assert create.(500, %{budget_cents: 200, daily_budget_cents: 100}) == {200, 100, 0}
+    assert create.(0, %{budget_cents: 700, daily_budget_cents: 700}) == {700, 700, 0}
   end
 end
