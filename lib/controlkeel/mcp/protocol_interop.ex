@@ -419,11 +419,13 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
   defp own_session(%ServiceAccount{workspace_id: id}, %{workspace_id: id}, _missing), do: :ok
   defp own_session(_account, _session, missing), do: {:error, {:invalid_arguments, missing}}
 
+  # Looks through every tool, including ones a server setting hides. A tool with
+  # no schema counts as taking a session.
   defp takes_session?(tool_name) do
-    Enum.any?(Protocol.tool_schemas(), fn tool ->
-      tool["name"] == tool_name and
-        is_map_key(get_in(tool, ["inputSchema", "properties"]) || %{}, "session_id")
-    end)
+    case Enum.find(Protocol.tool_schemas(tool_groups: :all), &(&1["name"] == tool_name)) do
+      nil -> true
+      tool -> is_map_key(get_in(tool, ["inputSchema", "properties"]) || %{}, "session_id")
+    end
   end
 
   defp server_bound_elsewhere?(%ServiceAccount{workspace_id: workspace_id}) do

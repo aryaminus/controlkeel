@@ -293,21 +293,27 @@ defmodule ControlKeelWeb.ProtocolControllerTest do
       assert call.(%{session_id: 987_654_321})["error"]["message"] =~ "Session not found"
     end
 
-    @tag :tmp_dir
-    test "never falls back to another workspace's project on the server", %{tmp_dir: root} do
+    test "never falls back to another workspace's project on the server" do
+      # Outside the repository, or the project would be set up in the repository.
+      root = Path.join(System.tmp_dir!(), "ck-hosted-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(root)
+      on_exit(fn -> File.rm_rf!(root) end)
       {:ok, _binding, :created} = ControlKeel.Project.Local.init(%{}, root)
       {:ok, _binding, session} = ControlKeel.Project.Local.load(root)
-      previous = System.get_env("CONTROLKEEL_PROJECT_ROOT")
-      System.put_env("CONTROLKEEL_PROJECT_ROOT", root)
 
-      on_exit(fn ->
-        if previous,
-          do: System.put_env("CONTROLKEEL_PROJECT_ROOT", previous),
-          else: System.delete_env("CONTROLKEEL_PROJECT_ROOT")
-      end)
+      restore =
+        Map.new(~w(CONTROLKEEL_PROJECT_ROOT CK_TOOL_GROUPS), &{&1, System.get_env(&1)})
+
+      on_exit(fn -> System.put_env(restore) end)
+      System.put_env("CONTROLKEEL_PROJECT_ROOT", root)
 
       foreign = hosted_context_call(workspace_fixture().id)
       assert foreign.(%{})["error"]["message"] =~ "`session_id` is required"
+
+      # A setting that hides the tool from the list doesn't skip the check.
+      System.put_env("CK_TOOL_GROUPS", "git")
+      assert foreign.(%{})["error"]["message"] =~ "`session_id` is required"
+      System.delete_env("CK_TOOL_GROUPS")
 
       own = hosted_context_call(session.workspace_id)
       refute inspect(own.(%{})) =~ "`session_id` is required"
