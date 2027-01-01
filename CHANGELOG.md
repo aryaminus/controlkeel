@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.0 — 2026-12-31
+## v0.5.0 — 2027-01-01
 
 ### What's changed
 
@@ -41,6 +41,12 @@ After upgrading:
 - Docker Compose needs `SECRET_KEY_BASE` in `.env`. Changing it signs people out
 - Service accounts need the matching read scope for every list; see the API reference
 - Webhooks to private addresses are refused. Set `CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE=true` to allow them
+
+## v0.4.64 — 2027-01-01
+
+### What's changed
+
+- Merge commit from fork
 
 ## v0.4.63 — 2026-12-31
 
