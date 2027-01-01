@@ -212,8 +212,8 @@ defmodule ControlKeel.Ops.SelfHost do
 
     1. Provision Postgres and set `DATABASE_URL`.
     2. Extract this bundle.
-    3. Run `bin/controlkeel eval` to confirm the release loads.
-    4. Run `bin/controlkeel migrate` to apply migrations.
+    3. Run `bin/controlkeel eval 'IO.puts("ok")'` to confirm the release loads.
+    4. Run `bin/controlkeel eval "ControlKeel.Ops.Release.migrate()"` to apply migrations.
     5. Run `bin/controlkeel start` to start the application.
     6. From outside the release, run `controlkeel selfhost verify` to confirm
        env vars and Repo reachability.

@@ -4,8 +4,8 @@ defmodule ControlKeel.Mission.CommandApproval do
 
   Approving a finding is not permission: agents can approve findings, and can
   write their metadata. Rows here are created only by `CkValidate` when it
-  blocks a command, and approved only by `controlkeel allow`, which needs a
-  person at a terminal.
+  blocks a command. They are approved by `controlkeel allow`, which needs a person
+  at a terminal, or by `ck_allow_command`, which has the agent's app ask the person.
   """
 
   use Ecto.Schema
@@ -101,12 +101,12 @@ defmodule ControlKeel.Mission.CommandApproval do
   Allows the command, keeps an append-only record of who did, and approves the
   findings that blocked it.
   """
-  def approve(%__MODULE__{} = blocked, %Finding{} = finding, approved_by) do
+  def approve(%__MODULE__{} = blocked, %Finding{} = finding, approved_by, source \\ "terminal") do
     if allowable?(blocked.rule_ids) do
       Repo.transaction(fn ->
         with {:ok, approval} <- grant(blocked, approved_by),
-             {:ok, _event} <- record_allowed(approval, finding, approved_by),
-             :ok <- approve_findings(approval, approved_by) do
+             {:ok, _event} <- record_allowed(approval, finding, approved_by, source),
+             :ok <- approve_findings(approval, approved_by, source) do
           approval
         else
           {:error, reason} -> Repo.rollback(reason)
@@ -117,19 +117,27 @@ defmodule ControlKeel.Mission.CommandApproval do
     end
   end
 
-  defp grant(blocked, approved_by) do
-    blocked
-    |> Ecto.Changeset.change(
+  # The person may take minutes to answer. If the command was blocked again for
+  # other rules meanwhile, they haven't seen those, so the answer doesn't count.
+  defp grant(%{id: id, rule_ids: rule_ids}, approved_by) do
+    query =
+      from a in __MODULE__, where: a.id == ^id and a.rule_ids == type(^rule_ids, a.rule_ids)
+
+    changes = [
       approved_at: now(),
       approved_by: approved_by,
       expires_at: DateTime.add(now(), @minutes, :minute)
-    )
-    |> Repo.update()
+    ]
+
+    case Repo.update_all(query, set: changes) do
+      {1, _} -> {:ok, Repo.get!(__MODULE__, id)}
+      {0, _} -> {:error, :changed}
+    end
   end
 
   # The row is reset when the command is blocked again, so the lasting record of
   # who allowed it is an audit event.
-  defp record_allowed(approval, finding, approved_by) do
+  defp record_allowed(approval, finding, approved_by, source) do
     %FindingAuditEvent{}
     |> FindingAuditEvent.changeset(%{
       finding_id: finding.id,
@@ -137,7 +145,7 @@ defmodule ControlKeel.Mission.CommandApproval do
       previous_status: finding.status,
       new_status: "approved",
       reason: "sha256:#{approval.content_sha256}",
-      actor_source: "terminal",
+      actor_source: source,
       actor_identifier: approved_by,
       recorded_at: now()
     })
@@ -147,12 +155,12 @@ defmodule ControlKeel.Mission.CommandApproval do
   # Only the findings recorded when this command was blocked. Others can share its
   # hash: the same text checked as code, or one filed by an agent. An earlier
   # block can also have had rules that this permission doesn't cover.
-  defp approve_findings(approval, approved_by) do
+  defp approve_findings(approval, approved_by, source) do
     approval.session_id
     |> Mission.list_session_findings(%{status: "blocked"})
     |> Enum.filter(&(&1.id in approval.finding_ids and &1.rule_id in approval.rule_ids))
     |> Enum.reduce_while(:ok, fn finding, :ok ->
-      opts = [actor_source: "terminal", actor_identifier: approved_by, reason: "command allowed"]
+      opts = [actor_source: source, actor_identifier: approved_by, reason: "command allowed"]
 
       case Mission.approve_finding(finding, opts) do
         {:ok, _finding} -> {:cont, :ok}

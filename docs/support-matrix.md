@@ -27,11 +27,11 @@ Only `attach_client` rows produce real `controlkeel attach <id>` commands. The o
 Attach clients fall into two tiers:
 
 - **Full:** Claude Code, Codex (CLI, app server, t3code), Cursor, Copilot / VS Code, Antigravity (CLI and IDE), and OpenCode. CK installs MCP config, skills, instructions, and a plugin or hooks bundle, and these paths are exercised end to end in CI.
-- **Standard:** Windsurf, Cline, Kiro, Kilo, Amp, Goose, Droid, Pi, Warp, Augment, Continue, Letta Code, Roo Code, and Devin terminal. CK installs MCP config, instructions, and skills in `.agents/skills`. Windsurf also gets the plan-review hook and Devin terminal gets the shell gate and stop hook; the other Standard hosts use MCP tools only.
+- **Standard:** Windsurf, Cline, Kiro, Kilo, Amp, Goose, Droid, Pi, Warp, Augment, Continue, Letta Code, Roo Code, and Devin terminal. CK installs MCP config, instructions, and skills in `.agents/skills`. Windsurf also gets the plan-review hook and Devin terminal gets the shell gate and stop hook; Amp gets a plugin that checks risky shell commands and file changes; the other Standard hosts use MCP tools only. Pi has built-in MCP from about 0.99; older versions get the prompts, skills and `AGENTS.md` only.
 
 Gemini CLI is an alias of Antigravity CLI. Hosts that are not listed can use the open-standard target (`controlkeel skills install --target open-standard --scope project`), which writes `.agents/skills`, merges `.mcp.json`, and adds a managed `AGENTS.md` block.
 
-Every shipped row also carries the stricter parity contract exposed in `/skills` and `GET /api/v1/skills/targets`:
+Every shipped row also carries the stricter parity contract exposed in `/docs/agents` and `GET /api/v1/skills/targets`:
 
 The API also exposes a coarse `experience_profile` map for balancing host choice without pretending CK can know account-specific subscription state. The profile tracks `cost`, `performance`, `token_pressure`, `time`, and `ux` with stable labels such as `host_subscription_or_agent_metered`, `ck_budget_metered`, `interactive_direct`, `background_runtime`, `host_quota_sensitive`, `fast_feedback`, and `native_governed`. Use these labels as guidance alongside real budget/rate-limit telemetry, not as hard quota claims.
 
@@ -52,7 +52,7 @@ The API also exposes a coarse `experience_profile` map for balancing host choice
 - `runtime_session_support`
 - `runtime_review_transport`
 
-Attachable and runtime integrations use the same governed MCP surface. Core routing/governance tools are always present, extended governance tools are currently enabled in protocol responses, and `ck_skill_list` / `ck_skill_load` are included when skills are available.
+Attachable and runtime integrations use the same governed MCP surface. Core, governance and skill tools are listed by default; [MCP runtime tools](#mcp-runtime-tools) explains how to list the rest.
 
 The MCP surface is intentionally discovery-friendly rather than "dump everything into context" by default:
 
@@ -88,9 +88,9 @@ These are the first-class host adapters that currently implement the richer revi
 
 Everything else in the catalog remains supported according to its own typed row, but is not marketed as a first-class host adapter unless it has a real install surface plus a defined review path.
 
-For OpenCode specifically, CK now installs native `.opencode/skills` alongside `.agents/skills` compatibility copies so governed skills load through OpenCode-native and AgentSkills-compatible discovery paths.
+OpenCode reads skills from `.agents/skills`. Project installs add the MCP server to the project's `opencode.json`.
 
-For Codex specifically, CK now installs native `.codex/skills` and repo-scoped `.codex/hooks` alongside `.agents/skills` compatibility copies so the governed skill set works in the current Codex home/project model without dropping the open-standard AgentSkills path.
+For Codex specifically, CK installs skills in `.agents/skills` and repo-scoped hooks in `.codex/hooks`.
 
 Use [packages.md](packages.md) for package names, install commands, and current package-manager truth.
 
@@ -112,9 +112,9 @@ The broader native matrix now also tracks the strongest official surfaces CK exp
 | `kilo` | Agent Skills, slash-command workflows, `.kilo/kilo.json`, and `AGENTS.md` |
 | `amp` | Amp Neo TypeScript Plugin API permission hooks, native skill bundle, custom tool/command surface, queue/steer-aware commands, and package scaffold |
 | `augment` | workspace commands, subagents, rules, MCP config, and ACP-compatible runtime metadata |
-| `warp` | `.warp/skills`, `.agents/skills`, `.warp/controlkeel-mcp.json`, `.warp/README.md`, and `AGENTS.md` |
-| `devin-terminal` | `.devin/config.json`, `.devin/hooks.v1.json`, `.devin/hooks`, `.devin/skills`, `.devin/agents`, `.agents/skills`, and `AGENTS.md` |
-| `cursor` | rules, Agent Skills (`.cursor/skills`), slash commands, governed agent prompts, background-agent guidance, repo `hooks.json` + hook scripts, MCP config, and `.cursor-plugin/` bundle |
+| `warp` | `.agents/skills`, `.warp/controlkeel-mcp.json`, `.warp/README.md`, and `AGENTS.md` |
+| `devin-terminal` | `.devin/config.json`, `.devin/hooks.v1.json`, `.devin/hooks`, `.devin/agents`, `.agents/skills`, and `AGENTS.md` |
+| `cursor` | rules, Agent Skills (`.agents/skills`), slash commands, governed agent prompts, background-agent guidance, repo `hooks.json` + hook scripts, MCP config, and `.cursor-plugin/` bundle |
 | `roo-code` | rules, commands, governed modes, and cloud-agent guidance |
 
 For command-capable hosts, CK now standardizes the agent-facing governance loop as much as the host format allows:
@@ -194,7 +194,7 @@ Runtime transport truth for those first-class hosts:
 
 The shipped `copilot` attach target is the repo-native path for GitHub Copilot, and the exported `copilot-plugin` bundle is the same companion path used for GitHub Copilot CLI and VS Code agent mode.
 
-All shipped attach/runtime rows currently use `policy_gated` autonomy. `/skills` and `GET /api/v1/skills/targets` expose the exact code-backed values as `agent_uses_ck_via`, `ck_runs_agent_via`, `execution_support`, and `autonomy_mode`.
+All shipped attach/runtime rows currently use `policy_gated` autonomy. `/docs/agents` and `GET /api/v1/skills/targets` expose the exact code-backed values as `agent_uses_ck_via`, `ck_runs_agent_via`, `execution_support`, and `autonomy_mode`.
 
 Provider backends now flow through provider configuration (`base_url`, `model`, and credentials) instead of separate integration rows. Add a catalog row only when CK ships an attach/export/runtime surface for that backend.
 
@@ -208,7 +208,7 @@ Registry support in the product currently means:
 
 - `controlkeel registry sync acp`
 - `controlkeel registry status acp`
-- `/skills` shows cache freshness and per-row registry hints
+- `/docs/agents` shows registry details for each host
 - `GET /api/v1/skills/targets` returns optional fields:
   - `registry_match`
   - `registry_id`
@@ -227,7 +227,7 @@ Runtime surfaces that already support hosted MCP, A2A, or service-account-driven
 | --- | --- | --- | --- |
 | `devin` | `controlkeel runtime export devin` | Hosted MCP, A2A | Shipped (headless runtime) |
 
-Attach clients that use only local stdio MCP (`local_mcp` only) are local-first and do not require cloud connectivity. They can participate in cloud governance through hybrid local-agent plus hosted-governance sync when configured.
+Attach clients that use only local stdio MCP (`local_mcp` only) are local-first and do not require cloud connectivity. They can send telemetry to a hosted instance when configured.
 
 ## Hosted protocol interop
 
@@ -248,7 +248,7 @@ ControlKeel now exposes both local stdio MCP and hosted interop surfaces.
   - `GET /.well-known/oauth-authorization-server`
 - token exchange: `POST /oauth/token`
 - auth model: short-lived bearer tokens minted from workspace service accounts
-- transport model: stateless JSON-response mode only
+- transport model: JSON responses. The server issues an optional `Mcp-Session-Id`; clients that don't send it still work.
 
 Hosted MCP tool authorization uses these protocol scopes:
 
@@ -260,8 +260,7 @@ Hosted MCP tool authorization uses these protocol scopes:
 | `ck_finding` | `mcp:access`, `finding:write` |
 | `ck_review_submit` | `mcp:access`, `review:write` |
 | `ck_review_status` | `mcp:access`, `review:read` |
-| `ck_review_feedback` | `mcp:access`, `review:respond` |
-| `ck_experience_index`, `ck_experience_read`, `ck_trace_packet`, `ck_failure_clusters`, `ck_tool_health`, `ck_skill_evolution`, `ck_fs_ls`, `ck_fs_read`, `ck_fs_find`, `ck_fs_grep` | `mcp:access`, `context:read` |
+| `ck_experience_index`, `ck_experience_read`, `ck_trace_packet`, `ck_failure_clusters`, `ck_tool_health`, `ck_skill_evolution` | `mcp:access`, `context:read` |
 | `ck_regression_result` | `mcp:access`, `regression:write` |
 | `ck_memory_search` | `mcp:access`, `memory:read` |
 | `ck_memory_record`, `ck_memory_archive` | `mcp:access`, `memory:write` |
@@ -272,7 +271,7 @@ Hosted MCP tool authorization uses these protocol scopes:
 | `ck_outcome_tracker` | `mcp:access`, `outcome:read`, `outcome:write` |
 | `ck_skill_list`, `ck_skill_load` | `mcp:access`, `skills:read` |
 
-`ck_execute_code` and `ck_deployment_advisor` are intentionally not exposed through hosted MCP yet. `ck_execute_code` requires a local Docker sandbox boundary, and `ck_deployment_advisor` currently operates on an arbitrary `project_root` path rather than a session-bound workspace root.
+`ck_execute_code`, `ck_deployment_advisor`, `ck_review_feedback`, `ck_allow_command` and the `ck_fs_*` tools are not available through hosted MCP. `ck_execute_code` requires a local Docker sandbox boundary, and `ck_deployment_advisor` currently operates on an arbitrary `project_root` path rather than a session-bound workspace root.
 
 Service-account responses in the CLI and `/api/v1/workspaces/:id/service-accounts` include the derived `oauth_client_id` for this flow.
 
@@ -292,7 +291,6 @@ Advertised A2A skills map directly to the core governed capabilities:
 - `ck_finding`
 - `ck_review_submit`
 - `ck_review_status`
-- `ck_review_feedback`
 - `ck_budget`
 - `ck_route`
 - `ck_delegate`
@@ -322,11 +320,12 @@ Hosts may still expose their own file-backed memory surfaces, such as repo memor
 
 ## MCP runtime tools
 
-Implemented under [`lib/controlkeel/mcp/tools/`](../lib/controlkeel/mcp/tools/). The MCP server advertises the core and extended governance tools, and adds `ck_skill_list` and `ck_skill_load` when the runtime has a non-empty skill catalog (see `protocol.ex` `tool_schemas/0`).
+Implemented under [`lib/controlkeel/mcp/tools/`](../lib/controlkeel/mcp/tools/). By default `tools/list` returns the core, governance and skill tools: 34 of 55. To list more, set `CK_TOOL_GROUPS` (or `CK_MCP_TOOL_GROUPS`) for the MCP server to `all`, or to a comma-separated list of `core`, `governance`, `observability`, `skills`, `filesystem`, `git`, `checkpoints` and `worktrees`. A project's own preference or past use can also change the default.
 
 | Tool | Purpose |
 | ------ | --------- |
-| `ck_attach` | Wire ControlKeel into the current agent host (Claude Code, Cursor, Codex, OpenCode, etc.). Closes the gap for users who installed ControlKeel via a one-line MCP-add command but skipped `controlkeel attach <host>`. Installs the host-specific hooks (SessionStart, PreToolUse, PostToolUse, UserPromptSubmit), skills directory, slash commands, AGENTS.md/CLAUDE.md preamble, and subagent profiles for the requested host. Idempotent — re-running refreshes artifacts to the current version. Writes only inside `project_root`; no network egress. Call this once after a one-line MCP install when the host lacks ControlKeel hooks/skills. Use `ck_mcp_discover` first if unsure which host ID to pass. |
+| `ck_allow_command` | Local stdio only. Asks you, inside a supported app, to allow one blocked command. Never available over hosted MCP. |
+| `ck_attach` | Wire ControlKeel into the current agent host (Claude Code, Cursor, Codex, OpenCode, etc.). Closes the gap for users who installed ControlKeel via a one-line MCP-add command but skipped `controlkeel attach <host>`. Installs the hooks the host supports (PreToolUse, UserPromptSubmit, Stop), skills directory, slash commands, AGENTS.md/CLAUDE.md preamble, and subagent profiles for the requested host. Idempotent — re-running refreshes artifacts to the current version. Writes only inside `project_root`; no network egress. Call this once after a one-line MCP install when the host lacks ControlKeel hooks/skills. Use `ck_mcp_discover` first if unsure which host ID to pass. |
 | `ck_budget` | Estimate, record, or check the cost of an agent operation against session and daily spend budgets. Three modes: estimate (read-only, returns headroom and projected cost); commit (write — deducts estimated_cost_cents from the session budget); status (read-only, returns remaining budget). For commit mode: pass session_id, estimated_cost_cents, provider, model, input_tokens, and output_tokens. Pass include_token_overhead: true with project_root to attach a token overhead audit (rule files, skill duplicates, tool schemas) to the response. Check ck_budget before expensive multi-agent work or large model calls. Use ck_cost_optimizer for model price comparisons without recording spend. |
 | `ck_checkpoint_create` | Create a workspace checkpoint capturing git state, workspace context, and metadata for migration or rollback. |
 | `ck_checkpoint_list` | List all checkpoints for a session, optionally filtered by type. |
@@ -367,11 +366,13 @@ Implemented under [`lib/controlkeel/mcp/tools/`](../lib/controlkeel/mcp/tools/).
 | `ck_rollback` | Execute a governed rollback of an agent's work. Records a git checkpoint before each task and provides a single action to revert. Safety-checked: refuses if downstream tasks depend on the changes. Creates an audit finding on every rollback. Modes: checkpoint (capture git HEAD before task), execute (revert agent's changes), status (check snapshot state), list (all snapshots for session). |
 | `ck_loop` | Govern an objective bounded loop with immutable verifier hashes, fresh sandbox evidence, hard limits, and independent promotion review; worker execution remains separate. |
 | `ck_route` | Recommend the best available AI agent for a given task based on security tier, remaining budget, task type, and past performance data. Read-only — no session state is changed. task is a plain-language description of what needs to be done. risk_tier (low/medium/high/critical) filters out agents that are not cleared for the security level; defaults to medium. allowed_agents restricts routing to a specific subset of agent IDs; omit to allow all. Returns a ranked list of agent recommendations with rationale. Use ck_route to pick an agent, then ck_delegate to transfer the task. Use ck_cost_optimizer for a price-focused comparison without routing. |
+| `ck_session` | Enumerate and manage governed sessions. Three modes: list (enumerate sessions for the project); status (get current session details, resolves from project binding if session_id omitted); switch (change active session binding — requires confirm: true). |
 | `ck_session_digest` | Generate a condensed, human-scannable digest of what happened in a session — tasks completed, findings raised, budget spent, reviews pending, and notable highlights. Three modes: generate (create a new digest), latest (return the most recent), list (paginated history). Designed for the forward-deployed engineer who needs an 'inbox that summarizes what happened' without reading raw event streams. |
 | `ck_skill_evolution` | Synthesize a deduplicated skill-evolution packet from recent traces and recurring failure clusters, including anti-patterns, reinforced practices, and a ready-to-merge skill draft. |
 | `ck_skill_list` | List all available AgentSkills for this project. Returns names, descriptions, and scopes. Call this to discover capabilities you can activate, then use ck_skill_load to load a skill's full instructions. |
 | `ck_skill_load` | Load the full instructions for a named AgentSkill. Returns the SKILL.md body wrapped in <skill_content> tags plus a list of bundled resource files. Call after ck_skill_list to activate a specific skill. |
 | `ck_skill_validate` | Validate skill output against a JSON Schema defined in the skill's result-schema frontmatter field. Skills can define a result_schema in their frontmatter; agents call this tool after running a skill to enforce typed, structured output. Accepts output + schema directly, or output + skill_name to validate against the skill's built-in schema. |
+| `ck_task` | Manage governed tasks within a session. Six modes: status (return task details for a given task_id); claim (claim an available task for execution); complete (mark a task as done, blocked if unresolved findings exist); heartbeat (signal the agent is alive and working on a task); checks (record task quality check results); report (submit a task report with output and metadata). |
 | `ck_token_audit` | Audit project rule files (AGENTS.md, CLAUDE.md, etc.) and skills for token overhead. Returns word counts, token estimates, duplicate detection, and optimization recommendations. |
 | `ck_tool_health` | Analyze governance coverage across recent sessions in the workspace — which CK governance tools (ck_validate, ck_review_submit, ck_budget, ck_memory_record, ck_goal) are load-bearing, active, low-usage, or unused — and return actionable recommendations for gaps. |
 | `ck_trace_packet` | Export a structured session or task trace packet with failure patterns and eval candidates for trace-centered improvement loops. |

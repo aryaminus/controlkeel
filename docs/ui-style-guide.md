@@ -2,7 +2,7 @@
 
 ## Page shell / container
 
-The dashboard layout (`ControlKeelWeb.Layouts` `:dashboard`) owns the page chrome — sidebar, header, the scroll container, and the content wrapper that sets `container mx-auto` plus `px-4 pt-6 pb-12 sm:px-8 lg:px-8`. Live pages render only their content into `@inner_content`.
+The organization layout (`ControlKeelWeb.OrganizationLayouts`) owns the page chrome — sidebar, header, the scroll container, and the content wrapper that sets `container mx-auto` plus `px-4 pt-6 pb-12 sm:px-8 lg:px-8`. Live pages render only their content into `@inner_content`.
 
 Do **not** re-add any of these on the live page:
 
@@ -11,7 +11,7 @@ Do **not** re-add any of these on the live page:
 
 Start the page directly with its content (title, cards, sections). The wrapper handles width, centering, and spacing.
 
-Reference: `lib/controlkeel_web/components/layouts/dashboard.html.heex`.
+Reference: `lib/controlkeel_web/components/organization_layouts/organization.html.heex`.
 
 ## Prefer core components
 
@@ -19,7 +19,7 @@ Before hand-writing markup, check whether a shared component already covers it �
 
 - `ControlKeelWeb.CoreComponents`: `<.button>`, `<.input>`, `<.input_component>`, `<.textarea>`, `<.table>`, `<.flash>`, `<.icon>` (`lib/controlkeel_web/components/core_components.ex`).
 - `ControlKeelWeb.Typography`: `<.page_title>`, `<.section_title>`, `<.card_title>`.
-- Feature modules: `FindingComponents`, `DeploymentComponents`, `ShipReadiness`, `RecentSessions`, `CommandPill` (`lib/controlkeel_web/components/`).
+- Feature modules: `FindingComponents`, `DeploymentComponents`, `ProofComponents`, `RecentSessions` (`lib/controlkeel_web/components/`).
 
 When an existing component is close but not exact, extend the component (new attr or variant) rather than copy-pasting its markup into a page — one source of truth per pattern. Drop to raw markup only when no component fits, and then follow the token and class rules in this guide so the one-off stays consistent.
 
@@ -131,7 +131,7 @@ Header row (title + count badge or "view all" link):
 ```heex
 <div class="flex items-center justify-between gap-3">
   <.section_title>Recent missions</.section_title>
-  <a href={~p"/missions"} class="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-primary">
+  <a href={~p"/#{@nav_org.slug}/sessions"} class="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition hover:text-primary">
     View all <.icon name="hero-arrow-up-right" class="size-3" />
   </a>
 </div>

@@ -9,6 +9,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
   alias ControlKeel.Project.Binding
   alias ControlKeel.CLI.SetupAdvisor
   alias ControlKeel.Skills
+  alias ControlKeel.Skills.InstalledFiles
   import ControlKeel.CLI, except: [run_command: 2]
 
   def run_command(%{command: :attach, args: ["claude-code"], options: options}, project_root) do
@@ -871,7 +872,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
 
   defp do_cleanup_artifact(:file, path, _force), do: remove_path(path)
 
-  defp cleanup_json_mcp_file(path, server) do
+  defp cleanup_json_mcp_file(path, server, opts \\ []) do
     with {:ok, body} <- File.read(path),
          {:ok, map} when is_map(map) <- Jason.decode(body) do
       updated =
@@ -885,7 +886,7 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
         updated == map ->
           []
 
-        updated == %{} ->
+        updated == %{} and !opts[:keep_file] ->
           remove_path(path)
 
         true ->
@@ -977,6 +978,8 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
           # A bundle also holds copies of the user's own skills; the skill
           # manifest below knows which ones are ControlKeel's.
           not String.starts_with?(relative, [".agents/skills/", ".claude/skills/"]),
+          # The user's own config may match ours exactly; handled below.
+          relative != "opencode.json",
           path = Path.join(root, relative),
           unchanged_copy?(path, Path.join(dir, relative)),
           File.rm(path) == :ok do
@@ -1017,6 +1020,12 @@ defmodule ControlKeel.CLI.Dispatch.AttachHosts do
       cond do
         MapSet.member?(keep, relative) or not File.exists?(path) ->
           []
+
+        # Delete it only if ControlKeel created it and nobody has edited it since.
+        relative == "opencode.json" ->
+          if InstalledFiles.untouched?(Path.join(dir, relative), path),
+            do: remove_path(path),
+            else: cleanup_json_mcp_file(path, "controlkeel", keep_file: true)
 
         # The project's `.mcp.json` is shared by several hosts and goes last.
         Path.basename(relative) in ["mcp.json", "mcp_config.json"] ->

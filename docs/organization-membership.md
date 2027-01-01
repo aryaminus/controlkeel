@@ -6,7 +6,7 @@
 Admin/Owner invites by email
     → User record created (if new)
     → Membership: status=pending, invitation_token_hash=set
-    → Raw token shown once + emailed
+    → Invite link shown once
 
 Invitee opens /invitations/:token
     → Sees org name + role
@@ -16,6 +16,7 @@ Invitee opens /invitations/:token
     → status=active, token_hash=cleared, accepted_at=stamped
 ```
 
+- The invite link is shown once. ControlKeel doesn't send email yet, so copy it to the person yourself.
 - Token is 256-bit random, stored as SHA-256 hash (not reversible).
 - Token hash is cleared on both accept and revoke.
 - Acceptance requires OAuth — token proves _what_ (org + role), OAuth proves _who_ (email).

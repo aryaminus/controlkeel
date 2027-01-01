@@ -17,18 +17,49 @@ import { ControlKeelClient } from "@aryaminus/controlkeel-sdk";
 
 const ck = new ControlKeelClient({
   baseUrl: "https://controlkeel.com",
-  token: process.env.CK_WORKSPACE_KEY!,
+  token: process.env.CK_SERVICE_ACCOUNT_TOKEN!,
 });
 
-// Push findings to cloud
-const { accepted } = await ck.syncPush("ws-123", [
-  { type: "finding", id: "f-001", title: "Missing auth check" },
-]);
-console.log(`Accepted ${accepted} records.`);
-
-// Pull latest records since a timestamp
-const { records } = await ck.syncPull("ws-123", "2026-05-29T00:00:00Z");
+const accounts = await ck.listServiceAccounts("42");
+const { assignments } = await ck.listPolicySets("42");
 ```
+
+## Tokens
+
+The two parts of the API take different tokens, so use a separate client for each.
+
+- `/api/v1/*` takes a service account token. Create one in your workspace's service account settings.
+- `/cloud/v1/*` takes a token signed with an enrolled workspace's Ed25519 key. It is valid for 5 minutes. The SDK doesn't create it. `registerWorkspace` needs no token.
+
+## Pushing records
+
+Each record needs `external_id`, `kind` and `payload`. Here `sync` is a client with a signed token:
+
+```ts
+const result = await sync.syncPush("ws_...", [
+  {
+    external_id: "f-001",
+    kind: "finding",
+    payload: {
+      external_id: "f-001",
+      session_id: 12, // a session in this workspace, on the server
+      title: "Missing auth check",
+      severity: "high",
+      category: "security",
+      rule_id: "custom.missing_auth",
+      plain_message: "The endpoint does not check who is calling.",
+      status: "open",
+      auto_resolved: false,
+      metadata: {},
+    },
+  },
+]);
+console.log(result.inserted, result.updated, result.skipped);
+
+const { records } = await sync.syncPull("ws_...", "2026-05-29T00:00:00Z");
+```
+
+`accepted` counts every record received. Check `skipped` too: records with missing fields, or from another workspace, are skipped without an error.
 
 ## API
 
@@ -70,7 +101,7 @@ const { records } = await ck.syncPull("ws-123", "2026-05-29T00:00:00Z");
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `listPolicySets(workspaceId)` | GET `/api/v1/workspaces/:id/policy-sets` | List policy sets |
+| `listPolicySets(workspaceId)` | GET `/api/v1/workspaces/:id/policy-sets` | List applied and available policy sets |
 | `createPolicySet(workspaceId, params)` | POST `/api/v1/workspaces/:id/policy-sets` | Create a policy set |
 | `applyPolicySet(workspaceId, policySetId)` | POST `/api/v1/workspaces/:id/policy-sets/:psId/apply` | Apply to workspace |
 
@@ -105,7 +136,7 @@ The SDK automatically retries on 429 and 5xx responses (up to `maxRetries`, defa
 ```ts
 const ck = new ControlKeelClient({
   baseUrl: "https://controlkeel.com",  // Required
-  token: "ck_wk_...",                  // Required (workspace key or SA token)
+  token: serviceAccountToken,          // Required (see Tokens)
   maxRetries: 3,                       // Default: 2
   timeoutMs: 60_000,                   // Default: 30000
 });

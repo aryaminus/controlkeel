@@ -1,5 +1,47 @@
 # Changelog
 
+## v0.5.0 — 2027-01-01
+
+### What's changed
+
+Approve inside your agent:
+
+- Claude Code asks you in its own permission prompt when ControlKeel blocks a shell command (#425)
+- In Codex, the Cursor editor and VS Code, the agent can ask you to allow a blocked command, if your version supports MCP questions
+- The Amp plugin asks before it stops a blocked command
+- Everywhere else, including OpenCode, `controlkeel allow <finding-id>` in your own terminal still works
+
+Fixes since 0.4.57:
+
+- The OpenCode plugin loads in OpenCode 2, stops blocked shell commands, and project installs write the `opencode.json` that OpenCode reads
+- The Pi npm package loads again, and `attach pi` writes `.pi/prompts`
+- Commit IDs given to `gh` or `git merge`, and placeholders such as `"<client-secret>"`, are no longer reported as secrets
+- Clients that ask for a newer MCP version get the newest one ControlKeel supports, not the oldest
+- Starting Claude Code no longer passes on the packaged app's settings (#426)
+- A moved project keeps its session; ControlKeel prints the `attach` commands to rerun (#424)
+- Spend that never happened is no longer reported, and cloud usage is correct (#424)
+- MCP tool calls run in parallel, and the plan hook no longer makes the agent wait (#423)
+- Docker and nono runs have a deadline (#422)
+- Full-size embeddings can be stored on Postgres (#421)
+- The audit log exports as HTML instead of a broken PDF (#420)
+- `attach` and `detach` no longer delete your files (#406)
+- Processes that time out are stopped, and failed deliveries are reported (#404)
+- npm installs work again (#402)
+- Docs, help text and the SDK's list methods match what the server does
+
+Security:
+
+- This release has important security fixes, above all for hosted and self-hosted servers. Please upgrade
+- Keys in the contents of sensitive files such as `.env` are now checked, not only the file's path
+
+After upgrading:
+
+- Rerun `controlkeel attach <host>` in each project, then restart the agent
+- The local app accepts connections from this computer only. Set `CONTROLKEEL_LISTEN_ALL=true` and `CONTROLKEEL_ALLOWED_HOSTS` to reach it from elsewhere
+- Docker Compose needs `SECRET_KEY_BASE` in `.env`. Changing it signs people out
+- Service accounts need the matching read scope for every list; see the API reference
+- Webhooks to private addresses are refused. Set `CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE=true` to allow them
+
 ## v0.4.64 — 2027-01-01
 
 ### What's changed

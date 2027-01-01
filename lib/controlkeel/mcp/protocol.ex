@@ -2644,8 +2644,8 @@ defmodule ControlKeel.MCP.Protocol do
       "description" =>
         "Wire ControlKeel into the current agent host (Claude Code, Cursor, Codex, OpenCode, etc.). " <>
           "Closes the gap for users who installed ControlKeel via a one-line MCP-add command but skipped " <>
-          "`controlkeel attach <host>`. Installs the host-specific hooks (SessionStart, PreToolUse, " <>
-          "PostToolUse, UserPromptSubmit), skills directory, slash commands, AGENTS.md/CLAUDE.md preamble, " <>
+          "`controlkeel attach <host>`. Installs the hooks the host supports (PreToolUse, " <>
+          "UserPromptSubmit, Stop), skills directory, slash commands, AGENTS.md/CLAUDE.md preamble, " <>
           "and subagent profiles for the requested host. Idempotent — re-running refreshes artifacts to " <>
           "the current version. Writes only inside `project_root`; no network egress. " <>
           "Call this once after a one-line MCP install when the host lacks ControlKeel hooks/skills. " <>
@@ -2658,7 +2658,7 @@ defmodule ControlKeel.MCP.Protocol do
             "type" => "string",
             "description" =>
               "Agent host ID to attach. One of: claude-code, codex-cli, cursor, opencode, augment, " <>
-                "continue, aider, cline, roo-code, kiro, goose, gemini-cli, letta-code, windsurf, " <>
+                "continue, cline, roo-code, kiro, goose, gemini-cli, letta-code, windsurf, " <>
                 "vscode, copilot, pi."
           },
           "project_root" => %{
@@ -2904,7 +2904,16 @@ defmodule ControlKeel.MCP.Protocol do
   defp resource_response(id, {:error, reason}), do: error_response(id, -32000, inspect(reason))
 
   defp negotiate_mcp_protocol_version(v) when is_binary(v) and v != "" do
-    if v in supported_mcp_protocol_versions(), do: v, else: default_mcp_protocol_version()
+    supported = supported_mcp_protocol_versions()
+    latest = List.last(supported)
+
+    cond do
+      v in supported -> v
+      # A newer client is answered with the newest version we have, not the oldest.
+      # Versions are dates, so they compare as text.
+      v =~ ~r/^\d{4}-\d\d-\d\d$/ and v > latest -> latest
+      true -> default_mcp_protocol_version()
+    end
   end
 
   defp negotiate_mcp_protocol_version(_), do: default_mcp_protocol_version()

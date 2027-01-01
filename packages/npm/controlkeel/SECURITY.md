@@ -2,9 +2,9 @@
 
 ## Overview
 
-This package is a bootstrap installer for the ControlKeel native CLI. It implements a lazy download model with comprehensive supply chain security hardening to eliminate all npm audit alerts.
+This package is a bootstrap installer for the ControlKeel native CLI. It downloads the binary on first use.
 
-**Security Status**: All supply chain alerts have been eliminated. This package passes npm security scans without suppressions.
+No install scripts and no runtime dependencies. Downloads are checked against the release's SHA-256 list.
 
 ---
 
@@ -80,7 +80,7 @@ The package uses a **lazy download model** - the native binary is downloaded on 
 - **Status**: ✅ RESOLVED
 - **Original Issue**: Package contained `postinstall` script
 - **Resolution**: Removed all lifecycle scripts from package.json
-- **Verification**: `npm audit` shows no install script alerts
+- **Verification**: `package.json` has no install scripts
 
 ### Alert: Environment Variable Access
 
@@ -165,7 +165,7 @@ remaining_attack_surface:
 For users who require manual binary installation:
 
 1. **Download**: Get the appropriate binary from [GitHub Releases](https://github.com/aryaminus/controlkeel/releases/latest)
-2. **Verify**: Check the SHA-256 checksum against the release notes
+2. **Verify**: Check the SHA-256 checksum against `controlkeel-checksums.txt` in the same release
 3. **Install**: Place the binary in the package's vendor directory
    - Local install: `node_modules/@aryaminus/controlkeel/vendor/controlkeel` (or `controlkeel.exe` on Windows)
    - Global install: `npm root -g` to find global node_modules, then navigate to `@aryaminus/controlkeel/vendor/`
@@ -179,7 +179,7 @@ For users who require manual binary installation:
 If you discover a security vulnerability:
 
 1. **Do not** open a public issue
-2. Email details to: [security contact to be added]
+2. Report it privately: <https://github.com/aryaminus/controlkeel/security/advisories/new>
 3. Include:
    - Steps to reproduce
    - Expected impact
@@ -191,7 +191,6 @@ If you discover a security vulnerability:
 ## Supported Versions
 
 - Security updates: Latest version only
-- Backporting: Critical security fixes may be backported to recent versions
 - Recommendation: Always use the latest version
 
 ---
@@ -220,7 +219,6 @@ If invalid: Delete and error
 - **Verifiable**: All downloads cryptographically verified
 - **Transparent**: All source code auditable
 - **Minimal**: Zero external dependencies
-- **Hardened**: All npm audit alerts eliminated
 
 ---
 
@@ -230,9 +228,3 @@ If invalid: Delete and error
 - **Main Security Docs**: <https://github.com/aryaminus/controlkeel/blob/main/SECURITY.md>
 - **Releases**: <https://github.com/aryaminus/controlkeel/releases>
 - **NPM Package**: <https://www.npmjs.com/package/@aryaminus/controlkeel>
-
----
-
-**Last Updated**: 2026-05-01
-**Security Status**: All alerts resolved ✅
-**Audit Status**: Passes npm audit without suppressions ✅

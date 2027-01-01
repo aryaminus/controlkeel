@@ -22,10 +22,11 @@
 #   fly certs create <your-host>                                # CHANGE
 #   fly deploy
 #
+# Browser sign-in also needs a Google or GitHub OAuth app; see docs/self-hosting.md.
+#
 # Then from any laptop on your team:
 #   controlkeel cloud connect --enroll https://<your-host> --invite <token>
 #   controlkeel telemetry enable --level governance
-#   controlkeel telemetry flush
 #
 # Full walkthrough: docs/self-hosting.md
 

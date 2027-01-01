@@ -10,7 +10,7 @@ Packaged binary:
 controlkeel
 ```
 
-Source checkout:
+Source checkout (needs Elixir 1.19.5 and Erlang/OTP 27, the versions CI uses):
 
 ```bash
 mix setup
@@ -53,7 +53,7 @@ If the host requires workspace trust or a restart after attach, do that before v
 
 Attach uses project scope by default and mutates only the governed repository. Use `--scope user` only when the selected host advertises user scope; that installs host-level files under your user configuration, while project binding, policy context, and evidence remain project-specific.
 
-Local stdio MCP exposes the complete local tool catalog for that project. Hosted MCP is a separate service-account OAuth path with a deliberately narrower, scope-authorized tool set; local-only filesystem or sandbox capabilities must not be inferred from hosted access. See [support-matrix.md](support-matrix.md#local-stdio-mcp) for the exact sets.
+Local stdio MCP lists the core, governance and skill tools by default. Set `CK_TOOL_GROUPS=all` for the MCP server to list every tool; see [MCP runtime tools](support-matrix.md#mcp-runtime-tools) for the groups. Hosted MCP is a separate service-account OAuth path with a deliberately narrower, scope-authorized tool set; local-only filesystem or sandbox capabilities must not be inferred from hosted access. See [support-matrix.md](support-matrix.md#local-stdio-mcp) for the exact sets.
 
 ## 3. Provider access, only if needed
 
@@ -98,6 +98,8 @@ This produces a reproducible with-vs-without score: no CK policy gate vs determi
 
 For live work, ask the attached agent to make the actual change and let CK validate the diff before it lands.
 
+If ControlKeel blocks a command you want to run, see [Allowing a blocked command](autonomy-and-findings.md#allowing-a-blocked-command).
+
 ## 5. Verify the result
 
 CLI:
@@ -109,15 +111,16 @@ controlkeel status
 
 Web:
 
-- `/missions/:id` — governed session
-- `/proofs` — proof bundles
-- `/deploy` — deployment guidance and generated config previews
+- `/:org_slug/workspaces/:ws_slug/sessions/:id` — governed session
+- `/:org_slug/workspaces/:ws_slug/sessions/:id/proofs` — proof bundles
+- `/:org_slug/workspaces/:ws_slug/sessions/:id/ship` — ship readiness
 - `/:org_slug/workspaces/:ws_slug/benchmarks` — benchmark evidence
 
 ## Notes
 
 - The generated MCP wrapper expects `controlkeel` on your `PATH` by default.
 - Override the binary path with `CONTROLKEEL_BIN=/absolute/path/to/controlkeel` when needed.
+- If you move a project folder, run any `controlkeel` command inside it. ControlKeel follows the move and prints the `attach` commands to rerun. A copy starts its own session.
 - Packaged local mode creates its own database and secret key automatically when the usual env vars are unset.
 - Local mode remains the default trust anchor; cloud/headless paths add shared governance only when configured.
 

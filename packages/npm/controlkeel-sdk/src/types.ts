@@ -11,10 +11,12 @@
 /** A single sync record (finding, proof, memory, etc.) pushed to cloud. */
 export interface SyncRecord {
   [key: string]: unknown;
-  /** The schema/type of this record (e.g. "finding", "proof_bundle"). */
-  type?: string;
   /** Unique id for deduplication. */
-  id?: string;
+  external_id: string;
+  /** The kind of record (e.g. "finding", "proof_bundle"). */
+  kind: string;
+  /** The record's fields, including `external_id`. */
+  payload: Record<string, unknown>;
 }
 
 export interface SyncPushRequest {
@@ -23,9 +25,14 @@ export interface SyncPushRequest {
 }
 
 export interface SyncPushResponse {
+  /** Records received, including any that were skipped. */
   accepted: number;
-  rejected: number;
-  errors?: Array<{ index: number; reason: string }>;
+  inserted: number;
+  updated: number;
+  /** Records that were not stored. */
+  skipped: number;
+  no_change: number;
+  conflicts: number;
 }
 
 export interface SyncPullRequest {
@@ -35,7 +42,7 @@ export interface SyncPullRequest {
 
 export interface SyncPullResponse {
   records: SyncRecord[];
-  has_more: boolean;
+  total: number;
 }
 
 // ── Workspace registration ─────────────────────────────────────────
@@ -61,8 +68,9 @@ export interface RegisterResponse {
 
 export interface ServiceAccount {
   id: number;
+  workspace_id: number;
   name: string;
-  scopes: Record<string, string[]>;
+  scopes: string[];
   status: string;
   last_used_at: string | null;
   inserted_at: string;
@@ -82,9 +90,10 @@ export interface CreateServiceAccountResponse {
 
 export interface Webhook {
   id: number;
+  workspace_id: number;
   name: string;
   url: string;
-  subscribed_events: Record<string, string[]>;
+  subscribed_events: string[];
   status: string;
   inserted_at: string;
 }
@@ -113,10 +122,27 @@ export interface SetToolPolicyParams {
 export interface PolicySet {
   id: number;
   name: string;
-  description: string;
+  org_id: number | null;
+  description: string | null;
   status: string;
-  rules: unknown[];
-  inserted_at: string;
+  rules_count: number;
+  metadata: Record<string, unknown>;
+}
+
+export interface PolicySetAssignment {
+  id: number;
+  workspace_id: number;
+  policy_set_id: number;
+  precedence: number;
+  enabled: boolean;
+  policy_set: PolicySet | null;
+}
+
+export interface PolicySetList {
+  /** Policy sets applied to the workspace. */
+  assignments: PolicySetAssignment[];
+  /** Policy sets the organization owns. */
+  available_policy_sets: PolicySet[];
 }
 
 export interface CreatePolicySetParams {
@@ -159,7 +185,7 @@ export interface ErrorResponse {
 export interface ControlKeelClientOptions {
   /** Base URL of the ControlKeel instance (e.g. "https://controlkeel.com"). */
   baseUrl: string;
-  /** Bearer token: workspace key or service account token. */
+  /** Bearer token: a signed sync token for `/cloud/v1`, or a service account token for `/api/v1`. */
   token: string;
   /** Max number of automatic retries on 429 / 5xx. Default: 2. */
   maxRetries?: number;

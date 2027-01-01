@@ -20,7 +20,6 @@
 #   curl -sS https://controlkeel.com/  # 200 home page
 #   controlkeel cloud connect --enroll https://controlkeel.com
 #   controlkeel telemetry enable --level health
-#   controlkeel telemetry flush
 
 app = "controlkeel"
 primary_region = "iad"

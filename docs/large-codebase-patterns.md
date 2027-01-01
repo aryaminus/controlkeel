@@ -43,7 +43,7 @@ Use `ck_context_pack` for targeted sub-task bundles after the initial `ck_contex
 
 Use checkpoints and rollback around risky or exploratory work:
 
-- `ck_checkpoint_create` for task milestones
+- `ck_checkpoint_create` for task milestones (not listed by default: set `CK_TOOL_GROUPS=core,governance,git,checkpoints,worktrees` for the MCP server)
 - `ck_rollback` before destructive cleanup or broad edits
 - git worktrees for parallel agent branches when possible
 

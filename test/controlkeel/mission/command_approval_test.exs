@@ -206,6 +206,31 @@ defmodule ControlKeel.Mission.CommandApprovalTest do
 
   test "text about the command isn't blocked", %{session: session} do
     assert validate(session, "echo 'see controlkeel allow <finding-id>'")["decision"] == "allow"
+
+    # Searching for the names is fine; sending the message is not.
+    message = ~S({"method":"tools/call","params":{"name":"ck_allow_command"}})
+
+    for search <- [
+          "rg -n 'ck_allow_command|tools/call' lib",
+          "rg -F '#{message}' lib",
+          "git grep -F '#{message}'"
+        ] do
+      assert validate(session, search)["decision"] == "allow", search
+    end
+
+    for command <- ["rg -F '#{message}' lib | controlkeel mcp", "grep x y; echo '#{message}'"] do
+      assert validate(session, command)["decision"] == "block", command
+    end
+
+    for message <- [
+          ~S({"method":"tools/call","params":{"name":"ck_allow_command"}}),
+          ~S({"params":{"name":"ck_allow_command"},"method": "tools/call"}),
+          ~S({\"method\":\"tools/call\",\"params\":{\"name\":\"ck_allow_command\"}})
+        ] do
+      result = validate(session, "echo '#{message}' | controlkeel mcp")
+      assert result["decision"] == "block", message
+      refute result["allow_command"], message
+    end
   end
 
   test "the command text isn't stored", %{session: session} do

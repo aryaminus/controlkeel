@@ -16,8 +16,8 @@ Install this first before using companion packages or generated bundles.
 
 | Package | Host | Use |
 | --- | --- | --- |
-| `@aryaminus/controlkeel-opencode` | OpenCode | Direct plugin package path. Still run `controlkeel attach opencode` for repo-local MCP, commands, agents, and skills. |
-| `@aryaminus/controlkeel-pi-extension` | Pi | Pi extension path. Still run `controlkeel attach pi` for repo-local governance files. |
+| `@aryaminus/controlkeel-opencode` | OpenCode | The plugin on its own. `controlkeel attach opencode` installs the same plugin plus MCP, commands, agents and skills, so use one or the other. List it under `"plugins"` in OpenCode 2, or `"plugin"` in 1.18.29 and later 1.x. |
+| `@aryaminus/controlkeel-pi-extension` | Pi | Prompts and skills for Pi. `controlkeel attach pi` also adds the MCP config and `AGENTS.md`. |
 
 ### Distribution bundles
 
@@ -94,7 +94,7 @@ controlkeel runtime export <runtime>
 | --- | --- |
 | Install ControlKeel | `npm i -g @aryaminus/controlkeel` |
 | Attach to my host | `controlkeel attach <host>` |
-| List attach targets | `controlkeel attach --list` |
+| List attach targets | `controlkeel agents list` |
 | Export runtime bundle | `controlkeel runtime export <runtime>` |
 | Check attachment health | `controlkeel attach doctor` |
 | Update ControlKeel | `controlkeel update` |

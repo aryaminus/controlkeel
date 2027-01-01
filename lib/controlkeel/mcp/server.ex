@@ -5,10 +5,12 @@ defmodule ControlKeel.MCP.Server do
 
   require Logger
 
+  alias ControlKeel.MCP.AskPerson
   alias ControlKeel.MCP.Protocol
   alias ControlKeel.Mcp.StdioAuthorization
 
   @max_running 8
+  @answer_timeout :timer.minutes(10)
 
   @doc false
   def stdio_registered_name, do: :controlkeel_mcp_stdio
@@ -32,6 +34,8 @@ defmodule ControlKeel.MCP.Server do
       running: %{},
       queue: :queue.new(),
       eof: false,
+      can_ask: false,
+      questions: %{},
       input: Keyword.get(opts, :input, :stdio),
       output: Keyword.get(opts, :output, :stdio),
       read_task: nil
@@ -47,7 +51,19 @@ defmodule ControlKeel.MCP.Server do
     {:ok, state}
   end
 
+  # A tool task waits here while the host shows its question to the person.
   @impl true
+  def handle_call({:ask, _params}, _from, %{eof: true} = state),
+    do: {:reply, {:error, :no_answer}, state}
+
+  def handle_call({:ask, params}, from, state) do
+    id = "ck-ask-" <> Base.url_encode64(:crypto.strong_rand_bytes(12), padding: false)
+    request = %{"jsonrpc" => "2.0", "id" => id, "method" => "elicitation/create"}
+    maybe_write_frame(Map.put(request, "params", params), state.output)
+    Process.send_after(self(), {:question_expired, id}, @answer_timeout)
+    {:noreply, %{state | questions: Map.put(state.questions, id, from)}}
+  end
+
   def handle_call({:dispatch, request}, _from, state) do
     try do
       {:reply, Protocol.handle_request(request, stdio_opts()), state}
@@ -70,16 +86,43 @@ defmodule ControlKeel.MCP.Server do
   # protocol keeps answering. Only this process writes, so replies never mix.
   @impl true
   def handle_info({:mcp_payload, payload}, state) do
-    if tool_call?(payload) do
-      {:noreply, start_queued(%{state | queue: :queue.in(payload, state.queue)})}
-    else
-      payload |> answer() |> maybe_write_frame(state.output)
-      {:noreply, state}
+    case Jason.decode(payload) do
+      {:ok, %{"id" => id} = reply}
+      when is_map_key(state.questions, id) and not is_map_key(reply, "method") ->
+        {:noreply, answer_question(state, id, reply)}
+
+      # An answer to a question that has expired.
+      {:ok, %{"id" => "ck-ask-" <> _} = reply} when not is_map_key(reply, "method") ->
+        {:noreply, state}
+
+      {:ok, %{"method" => "initialize", "params" => params}} ->
+        response = answer(payload)
+        maybe_write_frame(response, state.output)
+        agreed = get_in(response, ["result", "protocolVersion"])
+        {:noreply, %{state | can_ask: AskPerson.supported?(params, agreed)}}
+
+      {:ok, %{"method" => "tools/list"}} when state.can_ask ->
+        payload |> answer() |> offer_question() |> maybe_write_frame(state.output)
+        {:noreply, state}
+
+      _ ->
+        if tool_call?(payload) do
+          {:noreply, start_queued(%{state | queue: :queue.in(payload, state.queue)})}
+        else
+          payload |> answer() |> maybe_write_frame(state.output)
+          {:noreply, state}
+        end
     end
   end
 
+  def handle_info({:question_expired, id}, state), do: {:noreply, answer_question(state, id, %{})}
+
   # The input can close while tools are still working; their replies are owed.
-  def handle_info(:mcp_eof, state), do: stop_when_done(%{state | eof: true})
+  # Nobody can answer an open question any more.
+  def handle_info(:mcp_eof, state) do
+    state = Enum.reduce(Map.keys(state.questions), state, &answer_question(&2, &1, %{}))
+    stop_when_done(%{state | eof: true})
+  end
 
   def handle_info({ref, response}, %{running: running} = state) when is_map_key(running, ref) do
     Process.demonitor(ref, [:flush])
@@ -100,6 +143,22 @@ defmodule ControlKeel.MCP.Server do
 
   def handle_info(_message, state), do: {:noreply, state}
 
+  defp answer_question(state, id, reply) do
+    {from, questions} = Map.pop(state.questions, id)
+
+    if from do
+      result = if is_map(reply["result"]), do: {:ok, reply["result"]}, else: {:error, :no_answer}
+      GenServer.reply(from, result)
+    end
+
+    %{state | questions: questions}
+  end
+
+  defp offer_question(%{"result" => %{"tools" => tools}} = response),
+    do: put_in(response, ["result", "tools"], tools ++ [AskPerson.tool()])
+
+  defp offer_question(response), do: response
+
   defp finish_task(ref, state) do
     stop_when_done(start_queued(%{state | running: Map.delete(state.running, ref)}))
   end
@@ -112,11 +171,50 @@ defmodule ControlKeel.MCP.Server do
   defp start_queued(state) do
     with true <- map_size(state.running) < @max_running,
          {{:value, payload}, queue} <- :queue.out(state.queue) do
-      task = Task.Supervisor.async_nolink(state.tasks, fn -> answer(payload) end)
+      server = self()
+      can_ask = state.can_ask
+
+      task =
+        Task.Supervisor.async_nolink(state.tasks, fn ->
+          if can_ask, do: ask_or_answer(payload, server), else: answer(payload)
+        end)
+
       start_queued(%{state | queue: queue, running: Map.put(state.running, task.ref, payload)})
     else
       _ -> state
     end
+  end
+
+  defp ask_or_answer(payload, server) do
+    tool = AskPerson.tool_name()
+
+    case Jason.decode!(payload) do
+      %{"id" => id, "params" => %{"name" => ^tool} = params} ->
+        ask_person(id, params["arguments"] || %{}, server)
+
+      _ ->
+        answer(payload)
+    end
+  end
+
+  defp ask_person(id, arguments, server) do
+    root = stdio_project_root()
+    ask = &GenServer.call(server, {:ask, &1}, :infinity)
+
+    outcome =
+      with :ok <- StdioAuthorization.authorize_tool_call(root, AskPerson.tool_name(), arguments) do
+        AskPerson.call(arguments, root, ask)
+      end
+
+    {text, error?} =
+      case outcome do
+        {:ok, text} -> {text, false}
+        {:error, {:forbidden, text}} -> {text, true}
+        {:error, text} -> {text, true}
+      end
+
+    result = %{"content" => [%{"type" => "text", "text" => text}], "isError" => error?}
+    %{"jsonrpc" => "2.0", "id" => id, "result" => result}
   end
 
   defp answer(payload) do

@@ -55,6 +55,7 @@ defmodule ControlKeel.Scanner.Entropy do
       plain_path_value?(content, candidate) or
       ordinary_name?(content, candidate) or
       git_revision?(content, candidate) or
+      github_revision?(content, candidate) or
       git_revision_variable?(content, candidate)
   end
 
@@ -139,9 +140,22 @@ defmodule ControlKeel.Scanner.Entropy do
   # `argument` is a pattern for the commit id, or for the variable that holds it.
   defp git_revision_argument?(content, argument) do
     Regex.match?(
-      ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{argument}(?![0-9A-Za-z@])/,
+      ~r/\bgit\s+(?:-C\s+\S+\s+)?(?:show|log|diff|checkout|switch|cherry-pick|rev-parse|merge-base|cat-file|revert|merge|rebase|reset|ls-tree|blame|branch|worktree|archive)\s(?:[^\n;|&]*[\s.^~"'])?["']?#{argument}(?![0-9A-Za-z@])/,
       content
     )
+  end
+
+  # A full commit id handed to the GitHub CLI: `gh pr merge --match-head-commit <sha>`,
+  # `gh run list --commit <sha>` or `gh api repos/acme/app/commits/<sha>`.
+  defp github_revision?(content, candidate) do
+    with [_, sha] <- Regex.run(~r/(?:^|[\/=])([0-9a-f]{40})$/, candidate) do
+      Regex.match?(
+        ~r/\bgh\s(?:[^\n;|&]*\s)?(?:--(?:match-head-commit|commit)(?:\s+|=)["']?|api\s[^\n;|&]*\/commits\/)#{sha}(?![0-9A-Za-z@])/,
+        content
+      ) and not credential_value?(content, candidate)
+    else
+      _ -> false
+    end
   end
 
   # A full commit id kept in a variable that a Git command then reads:

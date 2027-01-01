@@ -9,10 +9,10 @@
  *
  * const ck = new ControlKeelClient({
  *   baseUrl: "https://controlkeel.com",
- *   token: process.env.CK_WORKSPACE_KEY!,
+ *   token: process.env.CK_SERVICE_ACCOUNT_TOKEN!,
  * });
  *
- * const { accepted } = await ck.syncPush("ws-123", [{ type: "finding", id: "f1" }]);
+ * const accounts = await ck.listServiceAccounts("42");
  * ```
  */
 
@@ -35,6 +35,8 @@ export type {
   ToolPolicy,
   SetToolPolicyParams,
   PolicySet,
+  PolicySetAssignment,
+  PolicySetList,
   CreatePolicySetParams,
   TelemetryPayload,
   RuntimeCallbackPayload,

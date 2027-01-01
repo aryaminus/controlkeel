@@ -25,6 +25,16 @@ defmodule ControlKeel.Scanner.FastPath do
       recovery: "Ask the user to run the `controlkeel allow` command themselves, then retry."
     },
     %{
+      # Driving the MCP server from a shell would let an agent answer its own question.
+      # It looks for the message itself, so searching the code for these names is fine,
+      # and so is a plain `rg` or `grep` for the message.
+      id: "governance.allow_needs_person",
+      regex:
+        ~r/\A(?!\s*(?:git\s+grep|rg|grep)\s[^\n;|&`$<>]*\z)[\s\S]*?(?:\bck_allow_command\b[\s\S]*\bmethod\W{1,12}tools\/call\b|\bmethod\W{1,12}tools\/call\b[\s\S]*\bck_allow_command\b)/,
+      message: "Only a person can allow a blocked command.",
+      recovery: "Call the ck_allow_command tool through your app, so that the user is asked."
+    },
+    %{
       id: "destructive.shell.git_checkout_repo_wide",
       regex: ~r/\bgit\s+checkout\s+--\s+\./,
       message:

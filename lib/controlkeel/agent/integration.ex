@@ -127,12 +127,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Codex CLI",
         category: "native-first",
         description:
-          "Writes MCP config, installs native Codex skills plus open-standard compatibility skills, adds Codex custom agents plus lifecycle hooks, and ships review, annotate, diff, completion, and last command aliases.",
+          "Writes MCP config, installs skills in `.agents/skills`, adds Codex custom agents plus lifecycle hooks, and ships review, annotate, diff, completion, and last command aliases.",
         attach_command: "controlkeel attach codex-cli",
         config_location:
           "Codex MCP config (`~/.codex/config.toml` or `<project>/.codex/config.toml`).",
         companion_delivery:
-          "Installs `.codex/skills`, `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; can also export portable Codex bundles or a Codex plugin.",
+          "Installs `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; can also export portable Codex bundles or a Codex plugin.",
         preferred_target: "codex",
         default_scope: "user",
         router_agent_id: "codex-cli",
@@ -200,7 +200,7 @@ defmodule ControlKeel.Agent.Integration do
         attach_command: "controlkeel attach vscode",
         config_location: "Repository MCP config in `.github/mcp.json` and `.vscode/mcp.json`.",
         companion_delivery:
-          "Writes `.github/skills`, `.github/agents`, and repo MCP config; can also export a Copilot / VS Code plugin bundle.",
+          "Writes `.agents/skills`, `.github/agents`, and repo MCP config; can also export a Copilot / VS Code plugin bundle.",
         preferred_target: "github-repo",
         default_scope: "project",
         router_agent_id: nil,
@@ -229,7 +229,7 @@ defmodule ControlKeel.Agent.Integration do
         attach_command: "controlkeel attach copilot",
         config_location: "Repository MCP config in `.github/mcp.json` and `.vscode/mcp.json`.",
         companion_delivery:
-          "Writes `.github/skills`, `.github/agents`, and repo MCP config; can also export a Copilot / VS Code plugin bundle.",
+          "Writes `.agents/skills`, `.github/agents`, and repo MCP config; can also export a Copilot / VS Code plugin bundle.",
         preferred_target: "github-repo",
         default_scope: "project",
         router_agent_id: "copilot",
@@ -280,11 +280,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Pi",
         category: "repo-native",
         description:
-          "Prepares a Pi-native review extension bundle, MCP config, browser review command flow, and a publishable npm extension package.",
+          "Prepares review prompts, skills, and MCP config for Pi, plus a publishable npm package with the prompts and skills.",
         attach_command: "controlkeel attach pi",
-        config_location: "Repository Pi config under `.pi/` plus `pi-extension.json`.",
+        config_location:
+          "Repository Pi config under `.pi/`. Pi 0.99 and newer reads `.pi/mcp.json`.",
         companion_delivery:
-          "Installs `.agents/skills`, `.pi/commands`, `.pi/mcp.json`, `pi-extension.json`, `PI.md`, and a publishable npm extension package for governed browser reviews.",
+          "Installs `.agents/skills`, `.pi/prompts`, `.pi/mcp.json`, and `AGENTS.md`; the npm package carries the prompts and skills.",
         preferred_target: "pi-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -299,14 +300,12 @@ defmodule ControlKeel.Agent.Integration do
         feedback_mode: "command_reply",
         artifact_surfaces: [
           ".agents/skills",
-          ".pi/controlkeel.json",
-          ".pi/commands/controlkeel-review.md",
-          ".pi/commands/controlkeel-submit-plan.md",
+          ".pi/prompts/controlkeel-review.md",
+          ".pi/prompts/controlkeel-submit-plan.md",
           ".pi/mcp.json",
-          "pi-extension.json",
           "package.json",
           "README.md",
-          "PI.md"
+          "AGENTS.md"
         ],
         runtime_transport: "pi_rpc",
         runtime_auth_owner: "agent",
@@ -340,7 +339,7 @@ defmodule ControlKeel.Agent.Integration do
         attach_command: "controlkeel attach cursor",
         config_location: "Cursor global MCP config file.",
         companion_delivery:
-          "Installs `.agents/skills`, `.cursor/skills`, `.cursor/rules`, `.cursor/commands`, `.cursor/agents`, `.cursor/background-agents`, `.cursor/hooks.json` + `.cursor/hooks/`, `.cursor/mcp.json`, and a distributable `.cursor-plugin/` bundle (manifest, mirrored rules/skills/agents/commands, plugin `hooks/hooks.json`); can also export a portable native Cursor bundle.",
+          "Installs `.agents/skills`, `.cursor/rules`, `.cursor/commands`, `.cursor/agents`, `.cursor/background-agents`, `.cursor/hooks.json` + `.cursor/hooks/`, `.cursor/mcp.json`, and a distributable `.cursor-plugin/` bundle (manifest, mirrored rules/skills/agents/commands, plugin `hooks/hooks.json`); can also export a portable native Cursor bundle.",
         preferred_target: "cursor-native",
         default_scope: "project",
         router_agent_id: "cursor",
@@ -405,9 +404,9 @@ defmodule ControlKeel.Agent.Integration do
           "Attaches MCP server and delivers native governance via Kilo Agent Skills, slash-command workflows, and AGENTS.md guidance.",
         attach_command: "controlkeel attach kilo",
         config_location:
-          "Kilo MCP config lives in `kilo.json`, `./.kilo/kilo.json`, or `~/.config/kilo/kilo.json`; skills load from `.kilo/skills/` and workflows from `.kilo/commands/`.",
+          "Kilo MCP config lives in `kilo.json`, `./.kilo/kilo.json`, or `~/.config/kilo/kilo.json`; skills load from `.agents/skills` and workflows from `.kilo/commands/`.",
         companion_delivery:
-          "Exports `.kilo/skills`, `.kilo/commands`, `.kilo/kilo.json`, and `AGENTS.md` for governed repo work.",
+          "Installs `.agents/skills`, `.kilo/commands`, `.kilo/kilo.json`, and `AGENTS.md` for governed repo work.",
         preferred_target: "kilo-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -453,7 +452,7 @@ defmodule ControlKeel.Agent.Integration do
         config_location:
           "Workspace assets under `.augment/`; persistent MCP and permission settings live in `~/.augment/settings.json` when configured outside a plugin.",
         companion_delivery:
-          "Exports `.augment/skills`, `.augment/agents`, `.augment/commands`, `.augment/rules`, `.augment/mcp.json`, a settings snippet, and an MCP bridge.",
+          "Installs `.agents/skills`, `.augment/agents`, `.augment/commands`, `.augment/rules`, `.augment/mcp.json`, a settings snippet, and an MCP bridge.",
         preferred_target: "augment-native",
         default_scope: "project",
         router_agent_id: "augment",
@@ -514,7 +513,7 @@ defmodule ControlKeel.Agent.Integration do
           "Attaches MCP server and delivers native governance via OpenCode plugins, agents, commands, and instruction files.",
         attach_command: "controlkeel attach opencode",
         config_location:
-          "OpenCode MCP config and `.opencode/plugins/`, `.opencode/agents/`, `.opencode/commands/`.",
+          "Project `opencode.json` and `.opencode/plugins/`, `.opencode/agents/`, `.opencode/commands/`.",
         companion_delivery:
           "Exports a governance plugin, review agent profile, `/controlkeel-review` command set, MCP config, and a publishable npm plugin package.",
         preferred_target: "opencode-native",
@@ -535,7 +534,7 @@ defmodule ControlKeel.Agent.Integration do
           ".opencode/agents/controlkeel-operator.md",
           ".opencode/commands/controlkeel-review.md",
           ".opencode/commands/controlkeel-submit-plan.md",
-          ".opencode/mcp.json",
+          "opencode.json",
           "package.json",
           "index.js",
           "README.md",
@@ -654,9 +653,9 @@ defmodule ControlKeel.Agent.Integration do
           "Installs Roo-native skills, rules, commands, cloud-agent guidance, and `.roomodes` companion files for governed repo work.",
         attach_command: "controlkeel attach roo-code",
         config_location:
-          "Roo project companions live in `.roo/skills`, `.roo/rules`, `.roo/commands`, `.roo/guidance`, and `.roomodes` at the repo root.",
+          "Roo project companions live in `.agents/skills`, `.roo/rules`, `.roo/commands`, `.roo/guidance`, and `.roomodes` at the repo root.",
         companion_delivery:
-          "Installs `.roo/skills`, emits repo-native rules, submit-plan commands, cloud-agent guidance, and a ControlKeel `.roomodes` mode.",
+          "Installs `.agents/skills`, emits repo-native rules, submit-plan commands, cloud-agent guidance, and a ControlKeel `.roomodes` mode.",
         preferred_target: "roo-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -697,12 +696,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Factory Droid",
         category: "native-first",
         description:
-          "Generates repo-local `.factory` skills, droids, commands, and MCP config aligned with Droid's user/project hierarchy.",
+          "Installs skills in `.agents/skills` and generates repo-local `.factory` droids, commands, and MCP config aligned with Droid's user/project hierarchy.",
         attach_command: "controlkeel attach droid",
         config_location:
           "Factory settings live in `~/.factory/settings.json` or `<repo>/.factory/settings.local.json`; MCP config is layered through `~/.factory/mcp.json` and `<repo>/.factory/mcp.json`.",
         companion_delivery:
-          "Installs `.factory/skills`, `.factory/droids`, `.factory/commands`, and `.factory/mcp.json` bundles for user or project scope.",
+          "Installs `.agents/skills`, `.factory/droids`, `.factory/commands`, and `.factory/mcp.json` bundles for user or project scope.",
         preferred_target: "droid-bundle",
         default_scope: "project",
         router_agent_id: nil,
@@ -725,12 +724,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Warp",
         category: "native-first",
         description:
-          "Attaches ControlKeel to Warp's local Oz agents by writing `.warp/skills`, open-standard compatibility skills, repo `AGENTS.md`, and a copy-pasteable MCP snippet for the Warp desktop app.",
+          "Attaches ControlKeel to Warp's local Oz agents by writing `.agents/skills`, repo `AGENTS.md`, and a copy-pasteable MCP snippet for the Warp desktop app.",
         attach_command: "controlkeel attach warp",
         config_location:
-          "Warp local MCP servers are configured in the desktop app or Warp Drive settings; project and user skills live in `.warp/skills` or `~/.warp/skills`.",
+          "Warp local MCP servers are configured in the desktop app or Warp Drive settings; ControlKeel installs project and user skills in `.agents/skills` or `~/.agents/skills`.",
         companion_delivery:
-          "Installs `.warp/skills`, `.agents/skills`, `.warp/controlkeel-mcp.json`, `.warp/README.md`, and repo `AGENTS.md` for project scope.",
+          "Installs `.agents/skills`, `.warp/controlkeel-mcp.json`, `.warp/README.md`, and repo `AGENTS.md` for project scope.",
         preferred_target: "warp-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -775,12 +774,12 @@ defmodule ControlKeel.Agent.Integration do
         label: "Devin for Terminal",
         category: "native-first",
         description:
-          "Attaches ControlKeel to Devin's local terminal agent by writing `.devin/` MCP, skills, hooks, and custom subagent files plus open-standard compatibility skills.",
+          "Attaches ControlKeel to Devin's local terminal agent by writing `.devin/` MCP, hooks, and custom subagent files plus skills in `.agents/skills`.",
         attach_command: "controlkeel attach devin-terminal",
         config_location:
           "Devin for Terminal config in `<project>/.devin/config.json` or `~/.config/devin/config.json`.",
         companion_delivery:
-          "Installs `.devin/config.json`, `.devin/hooks.v1.json`, `.devin/hooks`, `.devin/skills`, `.devin/agents`, `.agents/skills`, and repo `AGENTS.md`.",
+          "Installs `.devin/config.json`, `.devin/hooks.v1.json`, `.devin/hooks`, `.devin/agents`, `.agents/skills`, and repo `AGENTS.md`.",
         preferred_target: "devin-terminal-native",
         default_scope: "project",
         router_agent_id: nil,
@@ -849,7 +848,7 @@ defmodule ControlKeel.Agent.Integration do
         config_location:
           "Codex app-server shares Codex local config (`~/.codex/config.toml` or `<project>/.codex/config.toml`).",
         companion_delivery:
-          "Installs `.codex/skills`, `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; use the Codex app-server protocol on top of that local surface.",
+          "Installs `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; use the Codex app-server protocol on top of that local surface.",
         preferred_target: "codex",
         default_scope: "user",
         router_agent_id: nil,
@@ -955,7 +954,7 @@ defmodule ControlKeel.Agent.Integration do
         config_location:
           "T3 Code consumes the Codex local config surface (`~/.codex/config.toml` or `<project>/.codex/config.toml`).",
         companion_delivery:
-          "Installs `.codex/skills`, `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; T3 Code uses that governed surface through its provider-neutral orchestration runtime.",
+          "Installs `.agents/skills`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks`, `.codex/agents`, and `.codex/commands`; T3 Code uses that governed surface through its provider-neutral orchestration runtime.",
         preferred_target: "codex",
         default_scope: "user",
         router_agent_id: nil,
@@ -1718,7 +1717,7 @@ defmodule ControlKeel.Agent.Integration do
       direct_install(
         "npm_plugin",
         "OpenCode npm plugin",
-        ~s|"plugin": ["@aryaminus/controlkeel-opencode"]|
+        ~s|"plugins": ["@aryaminus/controlkeel-opencode"]|
       )
     ]
   end
@@ -1746,12 +1745,12 @@ defmodule ControlKeel.Agent.Integration do
       direct_install("ck_attach", "CK attach", "controlkeel attach pi"),
       direct_install(
         "npm_extension",
-        "Pi npm extension",
+        "Pi npm package",
         "pi install npm:@aryaminus/controlkeel-pi-extension"
       ),
       direct_install(
         "npm_extension_short",
-        "Pi extension flag",
+        "Pi npm package for one run",
         "pi -e npm:@aryaminus/controlkeel-pi-extension"
       )
     ]
@@ -1931,7 +1930,7 @@ defmodule ControlKeel.Agent.Integration do
     ]
 
   defp default_artifact_surfaces(%{id: "opencode"}),
-    do: [".opencode/plugins", ".opencode/commands", ".opencode/mcp.json", "AGENTS.md"]
+    do: [".opencode/plugins", ".opencode/commands", "opencode.json", "AGENTS.md"]
 
   defp default_artifact_surfaces(%{id: "devin-terminal"}),
     do: [

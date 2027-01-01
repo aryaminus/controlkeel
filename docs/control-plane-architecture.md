@@ -10,7 +10,7 @@ This is the part of your AI stack you keep when you change models. The frontier 
 
 ## Core Stack
 - **Phoenix + LiveView:** The core web and local UI layer.
-- **Ecto + SQLite:** Embedded datastore for tracking findings, proofs, memory, budgets, and reviews.
+- **Ecto:** SQLite locally, Postgres when hosted. Stores findings, proofs, memory, budgets, and reviews.
 - **Req:** For all outbound HTTP requests (proxying, cloud sync).
 - **Burrito:** For single-binary distribution via GitHub releases.
 
@@ -23,8 +23,8 @@ This is the part of your AI stack you keep when you change models. The frontier 
 - **Precedent Retrieval (`Precedent`):** Surfaces cross-session, workspace-wide prior resolutions for the same rule at decision time. When a scanner fires or a finding is filed, the agent sees how that rule was resolved before, by whom, and under what rationale — without a manual query.
 - **Outcome Tracker (`Learning.OutcomeTracker`):** Auto-emits deploy readiness, security scan, regression, and prompt-approval outcomes to typed memory with metadata linking back to the shipping decision. Feeds the router weight computation and agent leaderboards.
 - **Observability Cockpit:** Reconstructs agent sessions and provides human-gated regression loop mechanisms. Benchmark runs automatically close or reopen the originating eval candidates based on results.
-- **Cloud Sync (`Cloud.Sync`, `Cloud.SyncEngine`):** Dormant-until-configured bidirectional sync for findings, reviews, digests, and memory records. Token-authenticated, workspace-scoped, redacted before egress, idempotent by external_id.
-- **Hook Enforcement:** PreToolUse hooks deny blocked shell/file operations; PostToolUse hooks nudge based on validation decisions; UserPromptSubmit hooks check blocked findings and budget pressure.
+- **Cloud Sync (`Cloud.Sync`, `Cloud.SyncEngine`):** Server endpoints and a client engine for syncing findings, reviews, digests, and memory records. The client can't sync from an enrolled laptop [yet](self-hosting.md#enroll-developer-laptops). Token-authenticated, workspace-scoped, redacted before egress, idempotent by external_id.
+- **Hook Enforcement:** PreToolUse hooks deny blocked shell/file operations; PostToolUse hooks nudge based on validation decisions; UserPromptSubmit hooks block prompts that contain keys. Stop hooks report when the blocked-finding count rises.
 
 ## How the loop compounds
 

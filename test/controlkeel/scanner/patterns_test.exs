@@ -166,6 +166,18 @@ defmodule ControlKeel.Scanner.PatternsTest do
     end
   end
 
+  test "placeholders in examples are not hardcoded credentials", %{rules: rules} do
+    for value <- [~S|"<client-secret>"|, ~S|'<your password>'|, ~S|"ck_live_..."|, ~S|"......"|] do
+      content = assign("ADMIN_PASSWORD", value)
+      refute flagged?(content, rules, "secret.hardcoded_credential"), content
+    end
+
+    for value <- [~s|"<#{@fake}>"|, ~s|"#{@fake}..."|, ~s|"<name>#{@fake}"|] do
+      content = assign("ADMIN_PASSWORD", value)
+      assert flagged?(content, rules, "secret.hardcoded_credential"), content
+    end
+  end
+
   test "literal values in shell are still hardcoded credentials", %{rules: rules} do
     for value <- [
           ~s|"#{@fake}"|,

@@ -203,9 +203,11 @@
   <section class="space-y-4">
     <.section_title>How agents use skills</.section_title>
     <p class="text-sm leading-7 text-muted-foreground">
-      The moment a host is attached, CK writes skills to that host's native directory and
-      registers them: a session-start hook surfaces the registry, and the host's skill mechanism
-      makes each trigger available. Host commands come from
+      The moment a host is attached, CK writes skills to
+      <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">.claude/skills</code>
+      for Claude Code and
+      <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">.agents/skills</code>
+      for other hosts, and the host's skill mechanism makes each trigger available. Host commands come from
       <.link navigate="/docs/agents" class="text-primary underline-offset-2 hover:underline">
         the agents page
       </.link>

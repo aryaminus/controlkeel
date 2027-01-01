@@ -97,6 +97,76 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     assert File.read!(readme) == edited
   end
 
+  test "OpenCode's server goes into the user's opencode.json and out of the unread file",
+       %{root: root} do
+    mine = ~s({"mcp":{"mine":{"type":"local","command":["x"]}},"model":"a/b"})
+    config = write!(root, "opencode.json", mine)
+    unread = write!(root, ".opencode/mcp.json", ~s({"mcp":{"controlkeel":{"type":"local"}}}))
+
+    for _ <- 1..2,
+        do: assert({:ok, _} = Skills.install("opencode-native", root, scope: "project"))
+
+    merged = config |> File.read!() |> Jason.decode!()
+    assert merged["model"] == "a/b"
+    assert merged["mcp"]["mine"]["command"] == ["x"]
+    assert ["controlkeel", "mcp" | _] = merged["mcp"]["controlkeel"]["command"]
+    refute File.exists?(unread)
+
+    # Someone else's entries in the unread file stay.
+    write!(root, ".opencode/mcp.json", ~s({"mcp":{"controlkeel":{},"mine":{}}}))
+    assert {:ok, _} = Skills.install("opencode-native", root, scope: "project")
+    assert unread |> File.read!() |> Jason.decode!() == %{"mcp" => %{"mine" => %{}}}
+  end
+
+  test "an opencode.json with comments stops the install before anything is copied",
+       %{root: root} do
+    body = ~s({\n  // my model\n  "model": "a/b"\n})
+    config = write!(root, "opencode.json", body)
+
+    assert {:error, message} = Skills.install("opencode-native", root, scope: "project")
+    assert message =~ "left unchanged"
+    assert File.read!(config) == body
+    refute File.exists?(Path.join(root, ".opencode"))
+  end
+
+  test "Pi prompts go where Pi reads them and files it never read are retired", %{root: root} do
+    assert {:ok, _} = Skills.install("pi-native", root, scope: "project")
+    assert File.exists?(Path.join(root, ".pi/prompts/controlkeel-review.md"))
+    refute File.exists?(Path.join(root, ".pi/commands"))
+    assert File.read!(Path.join(root, "AGENTS.md")) =~ "ControlKeel"
+
+    # What an earlier release left behind: one file as installed, one edited.
+    record = Path.join(root, "controlkeel/installed-files.json")
+    installed = record |> File.read!() |> Jason.decode!()
+    hash = :sha256 |> :crypto.hash("old\n") |> Base.encode16(case: :lower)
+    untouched = write!(root, "pi-extension.json", "old\n")
+    edited = write!(root, "PI.md", "mine\n")
+    command = write!(root, ".pi/commands/controlkeel-review.md", "old\n")
+    write!(root, ".pi/commands/controlkeel-last.md", "edited\n")
+    write!(root, ".pi/commands/deploy.md", "mine\n")
+    write!(root, ".pi/commands/taken.md", "mine\n")
+    old = Map.new([untouched, edited, command], &{Path.expand(&1), hash})
+    File.write!(record, Jason.encode!(Map.merge(installed, old)))
+    File.rm_rf!(Path.join(root, ".pi/prompts"))
+    write!(root, ".pi/prompts/taken.md", "other\n")
+
+    # A config we can't merge stops the install before anything moves.
+    write!(root, ".pi/mcp.json", "{ // mine\n}")
+    assert {:error, _} = Skills.install("pi-native", root, scope: "project")
+    assert File.exists?(command)
+    File.rm!(Path.join(root, ".pi/mcp.json"))
+
+    assert {:ok, _} = Skills.install("pi-native", root, scope: "project")
+    refute File.exists?(untouched)
+    assert File.read!(edited) == "mine\n"
+    # Edited copies of ours and names already taken stay; the rest moves.
+    left = root |> Path.join(".pi/commands") |> File.ls!() |> Enum.sort()
+    assert left == ["controlkeel-last.md", "taken.md"]
+    assert File.read!(Path.join(root, ".pi/prompts/taken.md")) == "other\n"
+    assert File.read!(Path.join(root, ".pi/prompts/deploy.md")) == "mine\n"
+    refute File.read!(Path.join(root, ".pi/prompts/controlkeel-review.md")) == "old\n"
+  end
+
   test "a config that cannot be parsed stops the install untouched", %{root: root} do
     body = ~s({\n  // my servers\n  "servers": {}\n})
     path = write!(root, ".vscode/mcp.json", body)

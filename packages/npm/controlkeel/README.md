@@ -20,7 +20,7 @@ The package installs the `controlkeel` command. The native binary is automatical
 Companion package names used by supported host install paths:
 
 - [`@aryaminus/controlkeel-opencode`](https://www.npmjs.com/package/@aryaminus/controlkeel-opencode) for OpenCode plugin installs
-- [`@aryaminus/controlkeel-pi-extension`](https://www.npmjs.com/package/@aryaminus/controlkeel-pi-extension) for Pi extension installs
+- [`@aryaminus/controlkeel-pi-extension`](https://www.npmjs.com/package/@aryaminus/controlkeel-pi-extension) for Pi prompts and skills
 
 Main project docs:
 

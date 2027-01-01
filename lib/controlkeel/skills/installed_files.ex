@@ -28,6 +28,10 @@ defmodule ControlKeel.Skills.InstalledFiles do
   def recorded?(source, path),
     do: source |> record_path() |> read() |> Map.has_key?(Path.expand(path))
 
+  @doc "Whether the project's record knows this file and nobody has edited it."
+  def untouched?(source, path),
+    do: source |> record_path() |> read() |> unchanged?(path)
+
   def record(installed, path), do: Map.put(installed, Path.expand(path), hash(path))
 
   @doc "Whether the file is still exactly as ControlKeel installed it."

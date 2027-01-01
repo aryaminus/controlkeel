@@ -125,7 +125,7 @@ test("listServiceAccounts — 200 returns accounts array and hits the /api/v1 pa
   let requestedPath;
   const { server, baseUrl } = await startServer((req, res) => {
     requestedPath = req.url;
-    jsonResponse(res, 200, accounts);
+    jsonResponse(res, 200, { service_accounts: accounts });
   });
   const client = new ControlKeelClient({ baseUrl, token: "tok" });
   const result = await client.listServiceAccounts("42");
@@ -152,11 +152,28 @@ test("createServiceAccount — 201 returns service_account + token", async () =>
 
 test("listWebhooks — returns array", async () => {
   const { server, baseUrl } = await startServer((_req, res) => {
-    jsonResponse(res, 200, [{ id: 1, name: "slack", url: "https://hooks.slack.com/x" }]);
+    jsonResponse(res, 200, { webhooks: [{ id: 1, name: "slack", url: "https://hooks.slack.com/x" }] });
   });
   const client = new ControlKeelClient({ baseUrl, token: "tok" });
   const hooks = await client.listWebhooks("42");
   assert.equal(hooks.length, 1);
+  await stopServer(server);
+});
+
+// ── Policy sets ───────────────────────────────────────────────────────
+
+test("listPolicySets — returns assignments and available policy sets", async () => {
+  const policySet = { id: 7, name: "baseline", rules_count: 2 };
+  const { server, baseUrl } = await startServer((_req, res) => {
+    jsonResponse(res, 200, {
+      assignments: [{ id: 1, policy_set_id: 7, enabled: true, policy_set: policySet }],
+      available_policy_sets: [policySet],
+    });
+  });
+  const client = new ControlKeelClient({ baseUrl, token: "tok" });
+  const result = await client.listPolicySets("42");
+  assert.equal(result.assignments[0].policy_set.name, "baseline");
+  assert.equal(result.available_policy_sets[0].id, 7);
   await stopServer(server);
 });
 
