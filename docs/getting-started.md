@@ -19,6 +19,16 @@ mix phx.server
 
 The web app runs at `http://localhost:4000`.
 
+Local mode has no login, so the packaged app listens on `127.0.0.1` only and refuses
+requests that name another host or come from another website. To reach it from
+another machine or container:
+
+- `CONTROLKEEL_LISTEN_ALL=true` listens on every network interface (the Docker image sets this).
+- `PHX_HOST=<name>` or `CONTROLKEEL_ALLOWED_HOSTS=<name>,<name>` allows the host names you open it by.
+
+Anyone who can reach that address can use the web app, so only do this on a
+network you trust. For a team, use [self-hosting](self-hosting.md) instead.
+
 ## 2. Attach one project and one host
 
 In the repository you want to govern:

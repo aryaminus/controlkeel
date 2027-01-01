@@ -193,8 +193,9 @@ defmodule ControlKeelWeb.SessionTasksLive do
   end
 
   defp authorize_mutation(socket) do
-    case SessionScope.reauthorize(socket, socket.assigns.session) do
+    case SessionScope.reauthorize(socket, socket.assigns.session, "member") do
       {:ok, _session} -> :ok
+      {:error, :forbidden} -> {:error, put_flash(socket, :error, "Member role required.")}
       {:error, :not_found} -> {:error, SessionScope.session_not_found(socket)}
     end
   end

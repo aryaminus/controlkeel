@@ -114,6 +114,7 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
          :ok <- Policy.check(auth_context, tool_name, resource_id),
          :ok <- Accounts.check_workspace_tool_policy(workspace_id, tool_name),
          :ok <- Guardrails.scan(arguments, tool_name),
+         :ok <- refuse_host_access(tool_name, arguments),
          :ok <- verify_resource_access(auth_context, resource_id),
          :ok <- verify_tool_scopes(auth_context.scopes, tool_name, resource_id),
          :ok <- verify_workspace_scope(auth_context.service_account, arguments),
@@ -222,6 +223,7 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
          :ok <- Policy.check(auth_context, tool_name, "a2a"),
          :ok <- Accounts.check_workspace_tool_policy(workspace_id, tool_name),
          :ok <- Guardrails.scan(arguments, tool_name),
+         :ok <- refuse_host_access(tool_name, arguments),
          :ok <- verify_tool_scopes(auth_context.scopes, tool_name, "a2a"),
          :ok <- verify_workspace_scope(auth_context.service_account, arguments),
          :ok <- verify_cyber_access(auth_context.service_account, tool_name, arguments) do
@@ -232,6 +234,31 @@ defmodule ControlKeel.Mcp.ProtocolInterop do
         audit_record(:denied, auth_context, tool_name, arguments, "a2a", reason)
         err
     end
+  end
+
+  # The caller of a hosted tool is another machine's agent. Paths would name
+  # directories on this server, and only a person may clear what blocks it.
+  @host_path_arguments ~w(project_root package_root)
+
+  defp refuse_host_access(tool_name, arguments) do
+    cond do
+      path = Enum.find(@host_path_arguments, &Map.has_key?(arguments, &1)) ->
+        {:error, {:forbidden, "`#{path}` is not accepted by hosted tools"}}
+
+      tool_name == "ck_skill_evolution" and Map.get(arguments, "install") not in [nil, false] ->
+        {:error, {:forbidden, "`install` is not available on hosted tools"}}
+
+      tool_name == "ck_finding" and clears_findings?(arguments) ->
+        {:error, {:forbidden, "Findings must be cleared by a person on hosted deployments"}}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp clears_findings?(arguments) do
+    Map.get(arguments, "mode") in ["resolve", "dismiss"] or
+      Map.get(arguments, "decision") == "allow"
   end
 
   defp verify_cyber_access(%ServiceAccount{} = service_account, "ck_validate", arguments) do

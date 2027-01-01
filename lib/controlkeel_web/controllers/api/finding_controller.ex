@@ -13,6 +13,13 @@ defmodule ControlKeelWeb.API.FindingController do
   alias ControlKeel.Mission
 
   def list_findings(conn, params) do
+    case authorize_own_workspace(conn, "findings:read") do
+      :ok -> render_findings(conn, params)
+      {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
+    end
+  end
+
+  defp render_findings(conn, params) do
     opts =
       params
       |> Map.take(
@@ -44,7 +51,8 @@ defmodule ControlKeelWeb.API.FindingController do
         conn |> put_status(:not_found) |> json(%{error: "finding not found"})
 
       finding ->
-        with :ok <- authorize_finding_access(conn, finding, "findings:write") do
+        with :ok <- authorize_finding_access(conn, finding, "findings:write"),
+             :ok <- authorize_action(conn, action) do
           case action do
             "approve" ->
               {:ok, updated} = Mission.approve_finding(finding)
@@ -69,6 +77,11 @@ defmodule ControlKeelWeb.API.FindingController do
         end
     end
   end
+
+  defp authorize_action(conn, action) when action in ["approve", "reject"],
+    do: authorize_human_decision(conn)
+
+  defp authorize_action(_conn, _action), do: :ok
 
   def create_finding(conn, params) do
     session_id = Arguments.parse_integer(params["session_id"])

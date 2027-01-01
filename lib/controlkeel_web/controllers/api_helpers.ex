@@ -76,6 +76,27 @@ defmodule ControlKeelWeb.APIHelpers do
   end
 
   @doc """
+  Checks `scope` for an endpoint that lists the caller's own workspace, or the
+  whole local database for a local caller. `nil` means the endpoint checks access
+  itself.
+  """
+  def authorize_own_workspace(_conn, nil), do: :ok
+
+  def authorize_own_workspace(conn, scope),
+    do: authorize_workspace_for_conn(conn, current_workspace_id(conn), scope)
+
+  @doc """
+  Refuses service accounts: they are what agents hold, and an agent must not
+  approve its own plan or clear its own findings.
+  """
+  def authorize_human_decision(conn) do
+    case conn.assigns[:api_auth] do
+      %{type: :service_account} -> {:error, :forbidden}
+      _ -> :ok
+    end
+  end
+
+  @doc """
   Resolves the `project_root` an API caller may operate on.
 
   Authenticated callers (bootstrap token or service account) may pass any

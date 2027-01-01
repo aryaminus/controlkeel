@@ -153,6 +153,12 @@ runtime_mode =
 config :controlkeel,
   runtime_mode: runtime_mode
 
+# Extra Host names the local app answers to (see ControlKeelWeb.Plugs.LocalRequestGuard).
+if allowed_hosts = System.get_env("CONTROLKEEL_ALLOWED_HOSTS") do
+  config :controlkeel,
+    local_allowed_hosts: String.split(allowed_hosts, [",", " "], trim: true)
+end
+
 # Identity providers for browser sign-in (`/auth/login`).
 # Set *_CLIENT_ID and *_CLIENT_SECRET env vars to enable each button.
 # Optional *_REDIRECT_URI overrides the derived /auth/<provider>/callback URL.
@@ -201,6 +207,10 @@ end
 
 if token = System.get_env("CONTROLKEEL_API_TOKEN") do
   config :controlkeel, :api_token, token
+end
+
+if System.get_env("CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE") == "true" do
+  config :controlkeel, :webhook_allow_private, true
 end
 
 if webhook = System.get_env("CONTROLKEEL_WEBHOOK_URL") do
@@ -295,14 +305,12 @@ if config_env() == :prod do
   config :controlkeel, ControlKeelWeb.Endpoint,
     url: url,
     http: [
-      # Enable IPv6 by default and bind on all interfaces.
-      # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
-      # See the documentation on https://hexdocs.pm/bandit/Bandit.html#t:options/0
-      # for details about using IPv6 vs IPv4 and loopback vs public addresses.
+      # Local mode needs no login, so it listens on this machine only unless
+      # CONTROLKEEL_LISTEN_ALL=true. Hosted modes listen on every interface.
       ip:
         if(fly_proxy_client_ip,
           do: {0, 0, 0, 0},
-          else: {0, 0, 0, 0, 0, 0, 0, 0}
+          else: ControlKeel.Runtime.Defaults.listen_ip(runtime_mode)
         )
     ],
     secret_key_base: secret_key_base

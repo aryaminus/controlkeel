@@ -35,7 +35,7 @@ defmodule ControlKeelWeb.ApiScopeTest do
       Platform.create_service_account(ws.id, %{
         "name" => "test-sa-#{ws.id}",
         "scopes" =>
-          "sessions:read sessions:write tasks:execute findings:write proofs:read reviews:read reviews:write budget:read memory:read memory:write",
+          "sessions:read sessions:write tasks:execute findings:read findings:write proofs:read reviews:read reviews:write budget:read memory:read memory:write",
         "kind" => "api"
       })
 
@@ -115,6 +115,101 @@ defmodule ControlKeelWeb.ApiScopeTest do
   end
 
   defp auth_header(token), do: {"authorization", "Bearer #{token}"}
+
+  describe "decisions reserved for people" do
+    setup do
+      ws = workspace!("human-only")
+      session = session!(ws, "Human only")
+      {:ok, session: session, token: service_account!(ws)}
+    end
+
+    defp as_agent(token), do: put_req_header(build_conn(), "authorization", "Bearer #{token}")
+
+    test "a service account cannot approve a review", %{session: session, token: token} do
+      review = review!(session, task!(session))
+
+      assert token
+             |> as_agent()
+             |> post("/api/v1/reviews/#{review.id}/respond", %{
+               decision: "approved",
+               reviewed_by: "alice"
+             })
+             |> json_response(403)
+
+      assert Mission.get_review(review.id).status == "pending"
+    end
+
+    test "a service account cannot approve or reject a finding, but can escalate it", %{
+      session: session,
+      token: token
+    } do
+      finding = finding!(session)
+
+      for action <- ~w(approve reject) do
+        assert token
+               |> as_agent()
+               |> post("/api/v1/findings/#{finding.id}/action", %{action: action})
+               |> json_response(403)
+      end
+
+      assert Mission.get_finding(finding.id).status == finding.status
+
+      assert token
+             |> as_agent()
+             |> post("/api/v1/findings/#{finding.id}/action", %{action: "escalate"})
+             |> json_response(200)
+    end
+
+    test "updating a task cannot skip completion checks or open the review gate", %{
+      session: session,
+      token: token
+    } do
+      task = task!(session)
+      finding!(session)
+
+      assert token
+             |> as_agent()
+             |> patch("/api/v1/tasks/#{task.id}", %{status: "done"})
+             |> json_response(409)
+
+      refute Mission.get_task(task.id).status == "done"
+
+      assert token
+             |> as_agent()
+             |> patch("/api/v1/tasks/#{task.id}", %{
+               metadata: %{note: "kept", review_gate: %{execution_ready: true}}
+             })
+             |> json_response(200)
+
+      metadata = Mission.get_task(task.id).metadata
+      assert metadata["note"] == "kept"
+      assert metadata["review_gate"] == (task.metadata || %{})["review_gate"]
+    end
+  end
+
+  test "a webhook can only be replayed from its own workspace" do
+    owner = workspace!("hook-owner")
+    other = workspace!("hook-other")
+
+    {:ok, webhook} =
+      Platform.create_webhook(owner.id, %{
+        "name" => "hook",
+        "url" => "https://example.com/hook",
+        "subscribed_events" => ["finding.created"]
+      })
+
+    assert {:error, :not_found} = Platform.replay_webhook(webhook.id, other.id)
+  end
+
+  test "an oversized body is refused instead of buffered" do
+    body = ~s({"a":") <> String.duplicate("x", 33_000_000) <> ~s("})
+
+    assert_raise Plug.Parsers.RequestTooLargeError, fn ->
+      build_conn()
+      |> put_req_header("content-type", "application/json")
+      |> post("/oauth/token", body)
+    end
+  end
 
   describe "task lifecycle authorization" do
     for action <- ~w(complete pause resume) do

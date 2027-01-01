@@ -146,11 +146,16 @@ Optional:
 | `SESSION_MAX_AGE_SECONDS` | Lifetime of the session cookie. Read when the release is built. | `0` (browser session) |
 | `CONTROLKEEL_TRUSTED_INGRESS_IPS` | Proxies whose `x-forwarded-for` is trusted. See above. | unset |
 | `CONTROLKEEL_FLY_PROXY_CLIENT_IP` | Use Fly Proxy's `Fly-Client-IP` header. Only behind Fly Proxy. | `false` |
+| `CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE` | Let webhooks reach private addresses, such as a service on your own network. | `false` |
 | `DNS_CLUSTER_QUERY` | DNS name used to find other nodes. | unset |
 | `CONTROLKEEL_HOME` | Where ControlKeel keeps its own files. | home directory |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY` | Provider keys for model-backed features. | unset |
 | `CONTROLKEEL_CLOUD_TELEMETRY_ENDPOINT` | Set on laptops: full URL that telemetry is sent to. | unset |
 | `LOGGER_LEVEL` | Logger level. | `info` |
+
+`CONTROLKEEL_LISTEN_ALL` and `CONTROLKEEL_ALLOWED_HOSTS` apply to local mode only
+(see [getting started](getting-started.md#1-start-controlkeel)). Hosted modes always
+listen on every interface.
 
 `CONTROLKEEL_API_TOKEN` works in local mode only. Hosted API requests use service accounts.
 

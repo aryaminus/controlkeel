@@ -11,6 +11,7 @@ defmodule ControlKeelWeb.DeployReviewLive do
   alias ControlKeel.Ops.DeploymentAdvisor
   alias ControlKeel.Ops.HostingCost
   alias ControlKeel.Project.WorkspaceContext
+  alias ControlKeel.Runtime.Mode
   alias ControlKeelWeb.DeploymentComponents
   alias ControlKeelWeb.SessionScope
 
@@ -177,30 +178,11 @@ defmodule ControlKeelWeb.DeployReviewLive do
 
   @impl true
   def handle_event("confirm_write_files", _params, socket) do
-    {:ok, results} = generate(socket, dry_run: false)
-
-    %{written: written, skipped: skipped, failed: failed} =
-      Enum.reduce(results, %{written: 0, skipped: 0, failed: 0}, fn
-        {:ok, _name, _path, _content, :written}, acc -> %{acc | written: acc.written + 1}
-        {:ok, _name, _path, _content, :skipped}, acc -> %{acc | skipped: acc.skipped + 1}
-        {:error, _name, _path, _reason}, acc -> %{acc | failed: acc.failed + 1}
-        _result, acc -> acc
-      end)
-
-    message =
-      if failed > 0 do
-        "Wrote #{written}, skipped #{skipped}, failed #{failed}. Review the failed files below."
-      else
-        "Wrote #{written} file#{if written != 1, do: "s"}; skipped #{skipped} (already existed)."
-      end
-
-    {:noreply,
-     socket
-     |> assign(:write_results, results)
-     |> assign(:generated_files, results)
-     |> assign(:generate_mode, :write)
-     |> assign(:confirm_write, false)
-     |> put_flash(if(failed > 0, do: :error, else: :info), message)}
+    # The files land on the machine running the server, which is only the
+    # visitor's own machine in local mode.
+    if Mode.current() == :local,
+      do: write_files(socket),
+      else: {:noreply, put_flash(socket, :error, "Files can only be written in local mode.")}
   end
 
   @impl true
@@ -328,4 +310,31 @@ defmodule ControlKeelWeb.DeployReviewLive do
   end
 
   defp parse_non_negative_int(_value, default), do: default
+
+  defp write_files(socket) do
+    {:ok, results} = generate(socket, dry_run: false)
+
+    %{written: written, skipped: skipped, failed: failed} =
+      Enum.reduce(results, %{written: 0, skipped: 0, failed: 0}, fn
+        {:ok, _name, _path, _content, :written}, acc -> %{acc | written: acc.written + 1}
+        {:ok, _name, _path, _content, :skipped}, acc -> %{acc | skipped: acc.skipped + 1}
+        {:error, _name, _path, _reason}, acc -> %{acc | failed: acc.failed + 1}
+        _result, acc -> acc
+      end)
+
+    message =
+      if failed > 0 do
+        "Wrote #{written}, skipped #{skipped}, failed #{failed}. Review the failed files below."
+      else
+        "Wrote #{written} file#{if written != 1, do: "s"}; skipped #{skipped} (already existed)."
+      end
+
+    {:noreply,
+     socket
+     |> assign(:write_results, results)
+     |> assign(:generated_files, results)
+     |> assign(:generate_mode, :write)
+     |> assign(:confirm_write, false)
+     |> put_flash(if(failed > 0, do: :error, else: :info), message)}
+  end
 end

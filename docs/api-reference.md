@@ -46,9 +46,10 @@ Service-account scopes:
 
 - `sessions:read`, `sessions:write`
 - `tasks:read`, `tasks:claim`, `tasks:execute`, `tasks:report`
-- `findings:write`
+- `findings:read`, `findings:write`
 - `reviews:read`, `reviews:write`
 - `proofs:read`
+- `validate:run`
 - `memory:read`, `memory:write`
 - `budget:read`
 - `audit:read`; `audit:export` for the HTML audit log
@@ -58,6 +59,13 @@ Service-account scopes:
 - `workspace:read`, `workspace:write`
 
 Most of these names are plural. Hosted MCP uses its own, such as `finding:write`; see [support-matrix.md](support-matrix.md#hosted-mcp).
+
+A service account needs the matching scope for every read, including lists:
+`sessions:read` (sessions, context, improvement), `findings:read`, `proofs:read`
+(proofs and benchmark results), `budget:read`, and `memory:read`. Starting or
+importing a benchmark run needs `tasks:execute`, and validating against a session
+needs `validate:run`. A service account can only create or rotate accounts whose
+scopes it holds itself, and cannot skip the budget check when claiming a task.
 
 Endpoints:
 

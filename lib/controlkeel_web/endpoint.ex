@@ -2,11 +2,15 @@ defmodule ControlKeelWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :controlkeel
 
   # Phoenix inserts socket dispatch before endpoint plugs, so sanitize the
-  # proxy header before a LiveView upgrade can build its connect_info.
+  # proxy header before a LiveView upgrade can build its connect_info, and turn
+  # away other websites before they reach a socket.
   def call(conn, opts) do
-    conn
-    |> ControlKeelWeb.Plugs.FlyClientIp.call([])
-    |> super(opts)
+    conn =
+      conn
+      |> ControlKeelWeb.Plugs.FlyClientIp.call([])
+      |> ControlKeelWeb.Plugs.LocalRequestGuard.call([])
+
+    if conn.halted, do: conn, else: super(conn, opts)
   end
 
   # The session will be stored in the cookie and signed,
@@ -61,11 +65,13 @@ defmodule ControlKeelWeb.Endpoint do
     cookie_key: "request_logger"
 
   plug Plug.RequestId
-  plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
+  plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint], log: {__MODULE__, :log_level, []}
 
   plug Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
+    # Proxied model requests can carry images, so this is above the 8 MB default.
+    length: 32_000_000,
     json_decoder: Phoenix.json_library(),
     body_reader: {ControlKeelWeb.RawBodyReader, :read_body, []}
 
@@ -73,4 +79,11 @@ defmodule ControlKeelWeb.Endpoint do
   plug Plug.Head
   plug ControlKeelWeb.Plugs.RuntimeSession, @session_options
   plug ControlKeelWeb.Router
+
+  # These paths contain a secret token, and the request log prints the path.
+  @doc false
+  def log_level(%{path_info: ["proxy" | _]}), do: false
+  def log_level(%{path_info: ["invitations" | _]}), do: false
+  def log_level(%{path_info: ["auth", "invitation" | _]}), do: false
+  def log_level(_conn), do: :info
 end

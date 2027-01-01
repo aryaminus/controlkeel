@@ -15,7 +15,6 @@ defmodule ControlKeel.MCP.Tools.CkOutcomeTracker do
           opts = [
             agent_id: normalized["agent_id"],
             task_type: normalized["task_type"],
-            workspace_id: normalized["workspace_id"],
             metadata: normalized["metadata"] || %{}
           ]
 
@@ -38,7 +37,8 @@ defmodule ControlKeel.MCP.Tools.CkOutcomeTracker do
         "get_leaderboard" ->
           opts = [
             limit: normalized["limit"],
-            window: normalized["window"]
+            window: normalized["window"],
+            workspace_id: normalized["workspace_id"]
           ]
 
           case OutcomeTracker.get_leaderboard(opts) do
@@ -61,8 +61,10 @@ defmodule ControlKeel.MCP.Tools.CkOutcomeTracker do
         mode == "record" and is_nil(Map.get(arguments, "outcome")) ->
           {:error, {:invalid_arguments, "`outcome` is required for record mode"}}
 
-        mode == "get_leaderboard" and is_nil(Map.get(arguments, "workspace_id")) ->
-          {:error, {:invalid_arguments, "`workspace_id` is required for get_leaderboard mode"}}
+        mode == "get_leaderboard" and not is_integer(Map.get(arguments, "workspace_id")) ->
+          {:error,
+           {:invalid_arguments,
+            "`workspace_id` (an integer) is required for get_leaderboard mode"}}
 
         mode == "record" and parse_outcome(Map.get(arguments, "outcome")) == :error ->
           {:error,

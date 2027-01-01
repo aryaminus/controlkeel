@@ -87,6 +87,25 @@ defmodule ControlKeel.Accounts do
     end
   end
 
+  @doc """
+  Like `find_or_create_user/2`, for sign-in through an organization's own identity
+  provider. Its admins decide which email it reports, so it can't open an account
+  that also belongs to another organization.
+  """
+  def find_or_create_org_user(email, name, org_id) when is_binary(email) do
+    user = get_user_by_email(email)
+
+    if user && member_elsewhere?(user.id, org_id),
+      do: {:error, :other_organization},
+      else: find_or_create_user(email, name)
+  end
+
+  defp member_elsewhere?(user_id, org_id) do
+    user_id
+    |> list_memberships_for_user(status: "active")
+    |> Enum.any?(&(&1.org_id != org_id))
+  end
+
   @spec list_users(keyword()) :: [User.t()]
   def list_users(opts \\ []) do
     User

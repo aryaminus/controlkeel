@@ -1358,37 +1358,61 @@ defmodule ControlKeel.Skills.Exporter do
     """
   end
 
+  # Reads the target path and the new content from a host's pre-write event.
+  # Claude Code sends `tool_input`, older Cursor versions `input`. Content is
+  # capped because it is passed as one argument, which Linux limits to 128 KB.
+  # `shown_path` is safe to print inside the JSON reply.
+  defp write_hook_input do
+    ~S"""
+    input=$(cat)
+    tool_name=""
+    file_path=""
+    content=""
+
+    if command -v jq >/dev/null 2>&1; then
+      tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null)
+      file_path=$(printf '%s' "$input" | jq -r '(.tool_input // .input // {}) | .file_path // .path // empty' 2>/dev/null)
+      content=$(printf '%s' "$input" | jq -r '(.tool_input // .input // {})
+        | [.content, .contents, .new_string, (.edits[]? | .new_string)]
+        | map(strings) | join("\n") | .[0:30000]' 2>/dev/null)
+    elif command -v python3 >/dev/null 2>&1; then
+      tool_name=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tool_name') or '')" 2>/dev/null)
+      file_path=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); i=d.get('tool_input') or d.get('input') or {}; print(i.get('file_path') or i.get('path') or '')" 2>/dev/null)
+      content=$(printf '%s' "$input" | python3 -c "
+    import sys, json
+    d = json.load(sys.stdin)
+    i = d.get('tool_input') or d.get('input') or {}
+    parts = [i.get('content'), i.get('contents'), i.get('new_string')]
+    parts += [e.get('new_string') for e in i.get('edits') or []]
+    print('\n'.join(p for p in parts if isinstance(p, str))[:30000])
+    " 2>/dev/null)
+    fi
+
+    shown_path=$(printf '%s' "$file_path" | tr -d '\000-\037"\\')
+    [ -n "$content" ] || content="${tool_name:-Write} to ${file_path}"
+    """
+  end
+
   def claude_plugin_validate_write_hook_contents do
     """
     #!/usr/bin/env sh
     #{hook_runtime_helpers()}
 
-    input=$(cat)
-    tool_name=""
-    file_path=""
-
-    if command -v jq >/dev/null 2>&1; then
-      tool_name=$(printf '%s' "$input" | jq -r '.tool_name // empty')
-      file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
-    elif command -v python3 >/dev/null 2>&1; then
-      tool_name=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tool_name',''))" 2>/dev/null)
-      file_path=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('tool_input',{}).get('file_path',''))" 2>/dev/null)
-    fi
-
+    #{write_hook_input()}
     if [ -z "$file_path" ]; then
       exit 0
     fi
 
     sensitive_pattern='\.env$|credentials|secret|\.pem$|\.key$|id_rsa|\.token$|passw'
     if printf '%s' "$file_path" | grep -qiE "$sensitive_pattern"; then
-      result=$(ck_run validate --content "${tool_name:-Write} to ${file_path}" --kind config --json 2>/dev/null || true)
+      result=$(ck_run validate --content="$content" --path="$file_path" --kind config --json 2>/dev/null || true)
       if [ -n "$result" ]; then
         if printf '%s' "$result" | grep -q '"decision":"block"'; then
-          printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ControlKeel blocked write to sensitive file: %s. Review ck_finding before retrying."}}\n' "$file_path"
+          printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"ControlKeel blocked write to sensitive file: %s. Review ck_finding before retrying."}}\n' "$shown_path"
           exit 0
         fi
       fi
-      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"Writing to potentially sensitive file: %s. Verify this is intentional and that ck_validate was called for this change."}}\n' "$file_path"
+      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"Writing to potentially sensitive file: %s. Verify this is intentional and that ck_validate was called for this change."}}\n' "$shown_path"
       exit 0
     fi
 
@@ -2274,25 +2298,17 @@ defmodule ControlKeel.Skills.Exporter do
     #!/usr/bin/env sh
     #{hook_runtime_helpers()}
 
-    input=$(cat)
-
-    file_path=""
-    if command -v jq >/dev/null 2>&1; then
-      file_path=$(printf '%s' "$input" | jq -r '.input.path // empty')
-    elif command -v python3 >/dev/null 2>&1; then
-      file_path=$(printf '%s' "$input" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('input',{}).get('path',''))" 2>/dev/null)
-    fi
-
+    #{write_hook_input()}
     sensitive_pattern='\.env|credentials|secret|\.pem|\.key|id_rsa|token|password'
     if printf '%s' "$file_path" | grep -qiE "$sensitive_pattern"; then
-      result=$(ck_run validate --content "Writing to $file_path" --kind config --json 2>/dev/null || true)
+      result=$(ck_run validate --content="$content" --path="$file_path" --kind config --json 2>/dev/null || true)
       if [ -n "$result" ]; then
         if printf '%s' "$result" | grep -q '"decision":"block"'; then
-          printf '{"permission":"deny","user_message":"ControlKeel blocked write to sensitive file: %s"}\n' "$file_path"
+          printf '{"permission":"deny","user_message":"ControlKeel blocked write to sensitive file: %s"}\n' "$shown_path"
           exit 0
         fi
       fi
-      printf '{"permission":"allow","agent_message":"Writing to potentially sensitive file %s. Make sure this change is intended."}\n' "$file_path"
+      printf '{"permission":"allow","agent_message":"Writing to potentially sensitive file %s. Make sure this change is intended."}\n' "$shown_path"
       exit 0
     fi
 

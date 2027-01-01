@@ -1,18 +1,12 @@
 defmodule ControlKeelWeb.RawBodyReader do
-  @moduledoc false
+  @moduledoc """
+  Keeps the raw request body for the proxy. A body over the parser's `:length`
+  comes back as `:more`, which `Plug.Parsers` turns into a 413.
+  """
 
   def read_body(conn, opts) do
-    read_body(conn, opts, [])
-  end
-
-  defp read_body(conn, opts, acc) do
-    case Plug.Conn.read_body(conn, opts) do
-      {:ok, body, conn} ->
-        full_body = IO.iodata_to_binary(Enum.reverse([body | acc]))
-        {:ok, full_body, put_in(conn.private[:raw_body], full_body)}
-
-      {:more, body, conn} ->
-        read_body(conn, opts, [body | acc])
+    with {:ok, body, conn} <- Plug.Conn.read_body(conn, opts) do
+      {:ok, body, put_in(conn.private[:raw_body], body)}
     end
   end
 end

@@ -1,6 +1,8 @@
 defmodule ControlKeel.Runtime.Defaults do
   @moduledoc false
 
+  alias ControlKeel.Runtime.PrivateFile
+
   @app_dir_name "controlkeel"
   @secret_file_name "secret_key_base"
 
@@ -124,16 +126,31 @@ defmodule ControlKeel.Runtime.Defaults do
     ]
   end
 
+  @doc """
+  The address the packaged web server listens on. Local mode serves its UI and
+  API without a login, so it stays on loopback unless `CONTROLKEEL_LISTEN_ALL`
+  is `true` (the Docker image sets it, because published ports arrive on the
+  container's own interface).
+  """
+  def listen_ip(:local) do
+    if System.get_env("CONTROLKEEL_LISTEN_ALL") == "true",
+      do: {0, 0, 0, 0, 0, 0, 0, 0},
+      else: {127, 0, 0, 1}
+  end
+
+  def listen_ip(_hosted_mode), do: {0, 0, 0, 0, 0, 0, 0, 0}
+
   defp read_or_create_secret do
     path = Path.join(app_data_dir(), @secret_file_name)
 
     case File.read(path) do
       {:ok, secret} ->
+        PrivateFile.protect(path)
         String.trim(secret)
 
       {:error, :enoent} ->
         secret = generate_secret()
-        File.write!(path, secret <> "\n")
+        :ok = PrivateFile.write(path, secret <> "\n")
         secret
     end
   end

@@ -29,9 +29,18 @@ Fixes since 0.4.57:
 - npm installs work again (#402)
 - Docs, help text and the SDK's list methods match what the server does
 
+Security:
+
+- This release has important security fixes, above all for hosted and self-hosted servers. Please upgrade
+- Keys in the contents of sensitive files such as `.env` are now checked, not only the file's path
+
 After upgrading:
 
 - Rerun `controlkeel attach <host>` in each project, then restart the agent
+- The local app accepts connections from this computer only. Set `CONTROLKEEL_LISTEN_ALL=true` and `CONTROLKEEL_ALLOWED_HOSTS` to reach it from elsewhere
+- Docker Compose needs `SECRET_KEY_BASE` in `.env`. Changing it signs people out
+- Service accounts need the matching read scope for every list; see the API reference
+- Webhooks to private addresses are refused. Set `CONTROLKEEL_WEBHOOK_ALLOW_PRIVATE=true` to allow them
 
 ## v0.4.63 — 2026-12-31
 

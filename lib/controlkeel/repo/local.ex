@@ -16,4 +16,16 @@ defmodule ControlKeel.Repo.Local do
   use Ecto.Repo,
     otp_app: :controlkeel,
     adapter: @adapter
+
+  @impl true
+  def init(type, config) do
+    # The database holds findings, prompts and tokens. Postgres has a url instead.
+    # Only when starting: Ecto also calls this just to read the config.
+    path = config[:database]
+
+    if type == :supervisor and is_nil(config[:url]) and is_binary(path) and path != ":memory:",
+      do: ControlKeel.Runtime.PrivateFile.protect_database(path)
+
+    {:ok, config}
+  end
 end

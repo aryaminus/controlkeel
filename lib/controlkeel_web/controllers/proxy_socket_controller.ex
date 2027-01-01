@@ -14,7 +14,7 @@ defmodule ControlKeelWeb.ProxySocketController do
         upstream_path: "/v1/realtime",
         upstream_url: Proxy.websocket_upstream_url(:openai, "/v1/realtime", conn.query_string),
         headers: forwarded_headers(conn.req_headers),
-        route: conn.request_path,
+        route: Proxy.redacted_path(:openai, "/v1/realtime"),
         preflight: nil,
         usage: nil,
         model: nil,
