@@ -57,6 +57,18 @@ The audit log is also at `GET /api/v1/sessions/:id/audit-log`. If you need a PDF
 browser. `controlkeel audit export --workspace <slug>` (or `--org <slug>`, with `--sign` for a signature)
 is a separate export and writes JSON.
 
+## Who each command is for
+
+`controlkeel help` groups commands by audience: agents, developers and operators. To get only the commands
+an agent can run as part of its own work, with examples and safety notes:
+
+```bash
+controlkeel agent-commands --json
+```
+
+That list leaves out anything that approves or allows work, or changes identity, policy, budgets or
+credentials. It is a guide for choosing commands and does not block the others.
+
 ## JSON output
 
 Every command accepts `--json`, except the ones that are interactive, keep running or only print help:

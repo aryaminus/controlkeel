@@ -35,6 +35,14 @@ defmodule ControlKeel.CLI.Dispatch.Core do
     end
   end
 
+  def run_command(%{command: :agent_commands, options: options}, _project_root) do
+    with {:ok, format} <- effective_cli_format(options) do
+      payload = ControlKeel.CLI.Capabilities.agent_commands_payload()
+
+      render_format(format, payload, &ControlKeel.CLI.Capabilities.agent_commands_lines/1)
+    end
+  end
+
   def run_command(%{command: :doctor, options: options}, project_root) do
     with {:ok, format} <- effective_cli_format(options) do
       root = resolve_project_root(options, project_root)

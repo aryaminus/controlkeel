@@ -445,6 +445,9 @@ defmodule ControlKeel.CLI.Parser do
       ["capabilities" | rest] ->
         parse_with_switches(:capabilities, rest, @capabilities_switches)
 
+      ["agent-commands" | rest] ->
+        parse_with_switches(:agent_commands, rest, @capabilities_switches)
+
       ["init" | rest] ->
         parse_with_switches(:init, rest, @init_switches)
 
