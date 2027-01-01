@@ -134,6 +134,23 @@ defmodule ControlKeel.Ops.EntryPointTest do
     assert_receive {:halted, 0}
   end
 
+  test "a command whose output closes early still halts" do
+    parent = self()
+    System.put_env("__BURRITO", "1")
+    Application.put_env(:controlkeel, :cli_plain_arguments_provider, fn -> [~c"status"] end)
+    Application.put_env(:controlkeel, :entry_point_application_start_fun, fn -> {:ok, parent} end)
+    Application.put_env(:controlkeel, :entry_point_halt_fun, &send(parent, {:halted, &1}))
+
+    Application.put_env(:controlkeel, :entry_point_execute_fun, fn _parsed ->
+      {:ok, closed} = StringIO.open("")
+      StringIO.close(closed)
+      IO.puts(closed, "nobody is reading")
+    end)
+
+    assert {:ok, ^parent} = ControlKeel.Ops.EntryPoint.start(:normal, [])
+    assert_received {:halted, 141}
+  end
+
   test "non-server standalone commands disable endpoint watchers and reloader" do
     parent = self()
 

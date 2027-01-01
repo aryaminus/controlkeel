@@ -228,15 +228,36 @@ defmodule ControlKeel.Ops.EntryPoint do
   end
 
   defp run_and_halt(parsed) do
-    parsed
-    |> execute_fun().()
-    |> halt_vm()
+    halt_vm(until_output_closes(fn -> execute_fun().(parsed) end))
+  end
+
+  # Once the reader is gone (`controlkeel status | head`), exit as other tools do
+  # when their output closes: 128 + SIGPIPE.
+  defp until_output_closes(run) do
+    print_without_application_master()
+    run.()
+  rescue
+    error in ErlangError ->
+      if error.original == :terminated, do: 141, else: reraise(error, __STACKTRACE__)
+  end
+
+  # While the app starts, output passes through its application master. That stays
+  # alive when the real output closes, so a print would wait forever, not fail.
+  defp print_without_application_master do
+    with {:application_master, _, _} <- :proc_lib.translate_initial_call(Process.group_leader()),
+         user when is_pid(user) <- Process.whereis(:user) do
+      Process.group_leader(self(), user)
+    end
   end
 
   defp run_help_and_halt(message) do
-    CLI.execute(%{command: :help, options: %{}, args: []})
-    IO.puts(:stderr, message)
-    halt_vm(1)
+    halt_vm(
+      until_output_closes(fn ->
+        CLI.execute(%{command: :help, options: %{}, args: []})
+        IO.puts(:stderr, message)
+        1
+      end)
+    )
   end
 
   defp halt_vm(exit_code) do
