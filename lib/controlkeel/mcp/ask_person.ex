@@ -78,7 +78,8 @@ defmodule ControlKeel.MCP.AskPerson do
          {:same, true} <- {:same, Snapshot.hash(command) == blocked.content_sha256},
          {:ok, %{"action" => "accept", "content" => %{"decision" => "allow"}}} <-
            ask.(question(blocked, command)),
-         {:ok, _approval} <- CommandApproval.approve(blocked, finding, "user", "mcp_prompt") do
+         {:saved, {:ok, _approval}} <-
+           {:saved, CommandApproval.approve(blocked, finding, "user", "mcp_prompt")} do
       {:ok, "The user allowed it. Retry exactly the same command now."}
     else
       {:rule, false} ->
@@ -95,6 +96,19 @@ defmodule ControlKeel.MCP.AskPerson do
 
       {:error, :no_answer} ->
         {:error, "The user didn't answer, so the command stays blocked."}
+
+      {:ok, _unreadable} ->
+        {:error, "The app's answer couldn't be read, so the command stays blocked."}
+
+      {:saved, {:error, :changed}} ->
+        {:error,
+         "The command was blocked again for other reasons while the user was deciding, " <>
+           "so it stays blocked. Ask once more with the newest number."}
+
+      {:saved, {:error, _reason}} ->
+        {:error,
+         "The user allowed it, but ControlKeel couldn't save that, so the command stays " <>
+           "blocked. They can run ControlKeel's allow command in their own terminal."}
 
       _ ->
         {:error, "No blocked command in this project has that number."}
@@ -137,7 +151,7 @@ defmodule ControlKeel.MCP.AskPerson do
 
     lines =
       text
-      |> String.replace(~r/[^\P{C}\n\t]/u, "\u{FFFD}")
+      |> String.replace(~r/[^\P{C}\n\t]|\p{Zl}|\p{Zp}/u, "\u{FFFD}")
       |> String.split("\n")
       |> Enum.map_join("\n", &("| " <> &1))
 

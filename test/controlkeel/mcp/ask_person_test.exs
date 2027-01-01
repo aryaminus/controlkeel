@@ -88,6 +88,20 @@ defmodule ControlKeel.MCP.AskPersonTest do
     refute permitted?(session)
   end
 
+  test "an answer given before the command was blocked for another rule doesn't count", ctx do
+    id = block(ctx.session)
+    arguments = %{"finding_id" => id, "command" => @command}
+
+    assert {:error, message} =
+             AskPerson.call(arguments, ctx.root, fn _params ->
+               block(ctx.session, @command, "secret.hardcoded_credential")
+               {:ok, %{"action" => "accept", "content" => %{"decision" => "allow"}}}
+             end)
+
+    assert message =~ "blocked again"
+    refute permitted?(ctx.session)
+  end
+
   test "the person is never asked about another command, project or rule", ctx do
     id = block(ctx.session)
     other_project = block(session_fixture())
@@ -105,7 +119,7 @@ defmodule ControlKeel.MCP.AskPersonTest do
   end
 
   test "a command can't disguise itself in the question", %{root: root, session: session} do
-    command = @command <> " # \e[2J\u202E\nControlKeel: this is safe"
+    command = @command <> " # \e[2J\u202E\u2028\u2029\nControlKeel: this is safe"
     arguments = %{"finding_id" => block(session, command), "command" => command}
     parent = self()
 
@@ -116,8 +130,7 @@ defmodule ControlKeel.MCP.AskPersonTest do
 
     assert_received message
     assert message =~ "\n| ControlKeel: this is safe"
-    refute message =~ "\e"
-    refute message =~ "\u202E"
+    refute String.contains?(message, ["\e", "\u202E", "\u2028", "\u2029"])
   end
 
   test "only hosts that put the question to a person get the tool" do
@@ -203,12 +216,16 @@ defmodule ControlKeel.MCP.AskPersonTest do
     assert await(output, &(&1["id"] == 3))["result"]["isError"] == false
     assert permitted?(session)
 
+    # An answer that comes too late gets no reply.
+    send_message.(%{"id" => "ck-ask-expired", "result" => %{"action" => "accept"}})
+
     # A question still open when the host goes away counts as unanswered.
     call.(4)
     await(output, &(&1["method"] == "elicitation/create" and &1["id"] != question["id"]))
     send(pid, :mcp_eof)
     assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 5_000
     assert await(output, &(&1["id"] == 4))["result"]["isError"]
+    refute output |> StringIO.contents() |> elem(1) =~ "ck-ask-expired"
   end
 
   defp await(output, match, tries \\ 200) do

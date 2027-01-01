@@ -91,6 +91,10 @@ defmodule ControlKeel.MCP.Server do
       when is_map_key(state.questions, id) and not is_map_key(reply, "method") ->
         {:noreply, answer_question(state, id, reply)}
 
+      # An answer to a question that has expired.
+      {:ok, %{"id" => "ck-ask-" <> _} = reply} when not is_map_key(reply, "method") ->
+        {:noreply, state}
+
       {:ok, %{"method" => "initialize", "params" => params}} ->
         response = answer(payload)
         maybe_write_frame(response, state.output)

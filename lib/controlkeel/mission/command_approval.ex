@@ -117,14 +117,22 @@ defmodule ControlKeel.Mission.CommandApproval do
     end
   end
 
-  defp grant(blocked, approved_by) do
-    blocked
-    |> Ecto.Changeset.change(
+  # The person may take minutes to answer. If the command was blocked again for
+  # other rules meanwhile, they haven't seen those, so the answer doesn't count.
+  defp grant(%{id: id, rule_ids: rule_ids}, approved_by) do
+    query =
+      from a in __MODULE__, where: a.id == ^id and a.rule_ids == type(^rule_ids, a.rule_ids)
+
+    changes = [
       approved_at: now(),
       approved_by: approved_by,
       expires_at: DateTime.add(now(), @minutes, :minute)
-    )
-    |> Repo.update()
+    ]
+
+    case Repo.update_all(query, set: changes) do
+      {1, _} -> {:ok, Repo.get!(__MODULE__, id)}
+      {0, _} -> {:error, :changed}
+    end
   end
 
   # The row is reset when the command is blocked again, so the lasting record of

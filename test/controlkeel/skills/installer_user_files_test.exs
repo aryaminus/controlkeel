@@ -141,16 +141,28 @@ defmodule ControlKeel.Skills.InstallerUserFilesTest do
     hash = :sha256 |> :crypto.hash("old\n") |> Base.encode16(case: :lower)
     untouched = write!(root, "pi-extension.json", "old\n")
     edited = write!(root, "PI.md", "mine\n")
-    old = Map.new([untouched, edited], &{Path.expand(&1), hash})
+    command = write!(root, ".pi/commands/controlkeel-review.md", "old\n")
+    write!(root, ".pi/commands/controlkeel-last.md", "edited\n")
+    write!(root, ".pi/commands/deploy.md", "mine\n")
+    write!(root, ".pi/commands/taken.md", "mine\n")
+    old = Map.new([untouched, edited, command], &{Path.expand(&1), hash})
     File.write!(record, Jason.encode!(Map.merge(installed, old)))
     File.rm_rf!(Path.join(root, ".pi/prompts"))
-    write!(root, ".pi/commands/controlkeel-review.md", "old\n")
-    write!(root, ".pi/commands/deploy.md", "mine\n")
+    write!(root, ".pi/prompts/taken.md", "other\n")
+
+    # A config we can't merge stops the install before anything moves.
+    write!(root, ".pi/mcp.json", "{ // mine\n}")
+    assert {:error, _} = Skills.install("pi-native", root, scope: "project")
+    assert File.exists?(command)
+    File.rm!(Path.join(root, ".pi/mcp.json"))
 
     assert {:ok, _} = Skills.install("pi-native", root, scope: "project")
     refute File.exists?(untouched)
     assert File.read!(edited) == "mine\n"
-    refute File.exists?(Path.join(root, ".pi/commands"))
+    # Edited copies of ours and names already taken stay; the rest moves.
+    left = root |> Path.join(".pi/commands") |> File.ls!() |> Enum.sort()
+    assert left == ["controlkeel-last.md", "taken.md"]
+    assert File.read!(Path.join(root, ".pi/prompts/taken.md")) == "other\n"
     assert File.read!(Path.join(root, ".pi/prompts/deploy.md")) == "mine\n"
     refute File.read!(Path.join(root, ".pi/prompts/controlkeel-review.md")) == "old\n"
   end

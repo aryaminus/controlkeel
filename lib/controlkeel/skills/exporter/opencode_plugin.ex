@@ -55,11 +55,12 @@ defmodule ControlKeel.Skills.Exporter.OpenCodePlugin do
     const RECORD_APPROVAL =
       'record it with `controlkeel review plan respond <review_id> --decision approved --feedback-notes "User approved in chat" --json` or `ck_review_feedback`.'
 
-    const run = (args, directory) =>
+    const run = (args, directory, timeout = 0) =>
       new Promise((resolve, reject) => {
         const options = {
           cwd: directory,
-          env: { LOGGER_LEVEL: "warning", ...process.env },
+          env: { LOGGER_LEVEL: "warning", ...process.env, CK_PROJECT_ROOT: directory },
+          timeout,
           maxBuffer: 16 * 1024 * 1024,
         }
 
@@ -91,8 +92,11 @@ defmodule ControlKeel.Skills.Exporter.OpenCodePlugin do
     }
 
     // Replies may be wrapped as {command, data, status, version}.
+    // A denied review comes back as JSON text inside `error`.
     const reply = ({ stdout, stderr }) => {
       const payload = parseJson(stdout) ?? parseJson(stderr)
+      const failed = typeof payload?.error === "string" ? parseJson(payload.error) : null
+      if (failed?.review) return failed
       return payload?.data && typeof payload.data === "object" ? payload.data : payload
     }
 
@@ -116,17 +120,16 @@ defmodule ControlKeel.Skills.Exporter.OpenCodePlugin do
 
     // The task or session the review belongs to: given, from the environment, or the project's own.
     const reviewScope = async (args, directory) => {
-      const scopes = [
-        [positiveId(args.task_id, "task_id"), positiveId(args.session_id, "session_id")],
-        [
+      let found = [positiveId(args.task_id, "task_id"), positiveId(args.session_id, "session_id")]
+
+      if (!found[0] && !found[1]) {
+        found = [
           positiveId(process.env.CONTROLKEEL_TASK_ID, "CONTROLKEEL_TASK_ID"),
           positiveId(process.env.CONTROLKEEL_SESSION_ID, "CONTROLKEEL_SESSION_ID"),
-        ],
-      ]
+        ]
+      }
 
-      let found = scopes.find(([task, session]) => task || session)
-
-      if (!found) {
+      if (!found[0] && !found[1]) {
         const context = await runJson(["context", "--project-root", directory], directory)
         found = [context.current_task?.id, context.session_id]
       }
@@ -233,7 +236,7 @@ defmodule ControlKeel.Skills.Exporter.OpenCodePlugin do
     const checkShell = async (command, directory) => {
       if (typeof command !== "string" || !command.trim()) return
 
-      const result = await run(["validate", "--kind", "shell", "--content", command, "--json"], directory)
+      const result = await run(["validate", "--kind", "shell", "--content", command, "--json"], directory, 15_000)
         .then(reply)
         .catch(() => null)
 

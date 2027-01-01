@@ -751,7 +751,9 @@ defmodule ControlKeel.Skills.Installer do
     {:ok, plan} = Exporter.export("pi-native", project_root, scope: "project")
 
     copy_skills(skills, Path.join(project_root, ".agents/skills"))
-    move_pi_commands!(Path.join(project_root, ".pi"))
+    # Checked first, so a file we can't merge stops the install before files move.
+    UserConfig.read_map!(Path.join(project_root, ".pi/mcp.json"))
+    move_pi_commands!(Path.join(plan.output_dir, ".pi"), Path.join(project_root, ".pi"))
 
     copy_tree_merging!(Path.join(plan.output_dir, ".pi"), Path.join(project_root, ".pi"),
       json: ["mcp.json"]
@@ -1382,19 +1384,31 @@ defmodule ControlKeel.Skills.Installer do
     if InstalledFiles.untouched?(source, destination), do: File.rm(destination)
   end
 
-  # Pi renames `.pi/commands` to `.pi/prompts` on start, but only while there is
-  # no `.pi/prompts`. Do the same before creating it, so the user's own commands
-  # move too instead of being left behind.
-  defp move_pi_commands!(pi_root) do
+  # Pi reads `.pi/prompts`, and moves `.pi/commands` there only while it doesn't
+  # exist. Move the user's own commands before creating it, so none are left
+  # behind. Edited copies of ours, and names already taken, stay where they are.
+  defp move_pi_commands!(source_root, pi_root) do
     commands = Path.join(pi_root, "commands")
     prompts = Path.join(pi_root, "prompts")
 
-    if File.dir?(commands) and not File.exists?(prompts), do: File.rename!(commands, prompts)
+    if File.dir?(commands) do
+      ours = File.ls!(Path.join(source_root, "prompts"))
 
-    remove_ck_files!(
-      commands,
-      ~w(controlkeel-review.md controlkeel-submit-plan.md controlkeel-annotate.md controlkeel-last.md)
-    )
+      for name <- ours,
+          do:
+            remove_untouched_file(
+              Path.join([source_root, "prompts", name]),
+              Path.join(commands, name)
+            )
+
+      File.mkdir_p!(prompts)
+
+      for name <- File.ls!(commands) -- ours, not File.exists?(Path.join(prompts, name)) do
+        File.rename!(Path.join(commands, name), Path.join(prompts, name))
+      end
+
+      File.rmdir(commands)
+    end
   end
 
   # Earlier releases put the MCP server in `.opencode/mcp.json`, which OpenCode
