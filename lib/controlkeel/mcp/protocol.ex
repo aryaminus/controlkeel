@@ -619,7 +619,8 @@ defmodule ControlKeel.MCP.Protocol do
           "trust_level" => %{
             "type" => "string",
             "enum" => TrustBoundary.trust_levels(),
-            "description" => "May lower the trust implied by source_type, never raise it."
+            "description" =>
+              "May lower the trust implied by source_type, never raise it. At most mixed, because a source an agent names is not verified."
           },
           "intended_use" => %{
             "type" => "string",

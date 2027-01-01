@@ -1100,7 +1100,7 @@ defmodule ControlKeel.Skills.Exporter do
               %{
                 "type" => "command",
                 "command" => repo_hook_command(".claude/hooks/pre-tool-use-bash.sh"),
-                "timeout" => 10
+                "timeout" => 20
               }
             ]
           },
@@ -1468,41 +1468,63 @@ defmodule ControlKeel.Skills.Exporter do
   """
   def shell_gate_hook_contents(format \\ :claude)
 
-  def shell_gate_hook_contents(:claude_code), do: shell_gate_hook(:claude, claude_code_ask())
-  def shell_gate_hook_contents(format), do: shell_gate_hook(format, "")
+  def shell_gate_hook_contents(:claude_code), do: shell_gate_hook(:claude, true)
+  def shell_gate_hook_contents(format), do: shell_gate_hook(format, false)
 
-  defp claude_code_ask do
+  # Shell functions that let Claude Code ask the person about a command.
+  defp claude_code_ask_helpers do
     ask =
       ~S|{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":$r}}|
 
     """
-          ck_mode=""
-          if command -v jq >/dev/null 2>&1; then
-            ck_mode=$(printf '%s' "$input" | jq -r '.permission_mode // empty' 2>/dev/null)
-          elif command -v python3 >/dev/null 2>&1; then
-            ck_mode=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('permission_mode') or '')" 2>/dev/null)
-          fi
-          # Cursor and Copilot also run Claude's hooks, and Cursor runs the command
-          # when a hook asks. Only Claude Code itself may get the question.
-          if [ "${CLAUDECODE:-}" != "1" ] || [ -n "${CURSOR_VERSION:-}" ] ||
-             printf '%s' "$input" | grep -q '"cursor_version"'; then
-            ck_mode=""
-          fi
-          case "$ck_allow:$ck_mode" in
-            ?*:default|?*:acceptEdits|?*:auto)
-              ck_message="ControlKeel flagged this command (${ck_deny_reason}) Approve only if you have read it and expect it."
-              if command -v jq >/dev/null 2>&1; then
-                jq -cn --arg r "$ck_message" '#{ask}'
-              else
-                python3 -c 'import sys,json; print(sys.argv[1].replace("$r", json.dumps(sys.argv[2])))' '#{ask}' "$ck_message"
-              fi
-              exit 0
-              ;;
-          esac
+    ck_can_ask() {
+      # Cursor and Copilot also run Claude's hooks, and Cursor runs the command
+      # when a hook asks. Only Claude Code itself may get the question.
+      if [ "${CLAUDECODE:-}" != "1" ] || [ -n "${CURSOR_VERSION:-}" ] ||
+         printf '%s' "$input" | grep -q '"cursor_version"'; then
+        return 1
+      fi
+      ck_mode=""
+      if command -v jq >/dev/null 2>&1; then
+        ck_mode=$(printf '%s' "$input" | jq -r '.permission_mode // empty' 2>/dev/null)
+      elif command -v python3 >/dev/null 2>&1; then
+        ck_mode=$(printf '%s' "$input" | python3 -c "import sys,json; print(json.load(sys.stdin).get('permission_mode') or '')" 2>/dev/null)
+      fi
+      case "$ck_mode" in
+        default|acceptEdits|auto) return 0 ;;
+      esac
+      return 1
+    }
+
+    ck_ask() {
+      if command -v jq >/dev/null 2>&1; then
+        jq -cn --arg r "$1" '#{ask}'
+      else
+        python3 -c 'import sys,json; print(sys.argv[1].replace("$r", json.dumps(sys.argv[2])))' '#{ask}' "$1"
+      fi
+      exit 0
+    }
     """
   end
 
-  defp shell_gate_hook(format, ask) do
+  defp shell_gate_hook(format, ask?) do
+    {helpers, ask_blocked, ask_timed_out} =
+      if ask? do
+        {claude_code_ask_helpers(),
+         ~S"""
+             if [ -n "$ck_allow" ] && ck_can_ask; then
+               ck_ask "ControlKeel flagged this command (${ck_deny_reason}) Approve only if you have read it and expect it."
+             fi
+         """,
+         ~S"""
+           if ck_can_ask; then
+             ck_ask "ControlKeel did not finish checking this command in time, so nothing has checked it. Approve only if you have read it and expect it."
+           fi
+         """}
+      else
+        {"", "", ""}
+      end
+
     deny_template =
       case format do
         :claude ->
@@ -1541,6 +1563,14 @@ defmodule ControlKeel.Skills.Exporter do
            nil, nil, nil}
       end
 
+    timed_out =
+      unavailable &&
+        String.replace(
+          unavailable,
+          "ControlKeel is not reachable, so shell commands are not being validated in this session.",
+          "ControlKeel did not finish checking this command in time, so it was not checked."
+        )
+
     emit = fn
       nil -> "exit 0"
       json -> "printf '%s\\n' #{json}\n      exit 0"
@@ -1549,7 +1579,7 @@ defmodule ControlKeel.Skills.Exporter do
     """
     #!/usr/bin/env sh
     #{hook_runtime_helpers()}
-
+    #{helpers}
     input=$(cat)
     command_text=""
     host_session=""
@@ -1581,6 +1611,8 @@ defmodule ControlKeel.Skills.Exporter do
       #{emit.(allow)}
     fi
 
+    # A busy computer or a first run can need more than the usual four seconds.
+    : "${CONTROLKEEL_HOOK_TIMEOUT_SECONDS:=8}"
     result=$(ck_run validate --content "$command_text" --kind shell --json 2>/dev/null)
     validation_status=$?
 
@@ -1595,7 +1627,7 @@ defmodule ControlKeel.Skills.Exporter do
         ck_allow=$(printf '%s' "$result" | python3 -c "import sys,json; d=json.load(sys.stdin); d=d.get('data') or d; print(d.get('allow_command') or '')" 2>/dev/null)
       fi
       if [ -n "$ck_deny_reason" ]; then
-    #{ask}
+    #{ask_blocked}
         ck_next="Do not reword it to get past this check. If it is really needed, ask the user to run it themselves."
         if [ -n "$ck_allow" ]; then
           ck_next="Do not reword it to get past this check. If this is a false positive and you have the ControlKeel tool ck_allow_command, call it with finding_id ${ck_allow##* } and this exact command: it asks the user here. Otherwise ask the user to run '${ck_allow}' in their own terminal. Then retry the same command."
@@ -1613,6 +1645,12 @@ defmodule ControlKeel.Skills.Exporter do
 
     if printf '%s' "$result" | grep -q '"decision":"warn"'; then
       #{emit.(warn || allow)}
+    fi
+
+    # 142 is perl's alarm, 124 is `timeout`.
+    if [ "$validation_status" -eq 142 ] || [ "$validation_status" -eq 124 ]; then
+    #{ask_timed_out}
+      #{emit.(timed_out || allow)}
     fi
 
     if [ "$validation_status" -ne 0 ] || ! printf '%s' "$result" | grep -q '"decision":"allow"'; then
