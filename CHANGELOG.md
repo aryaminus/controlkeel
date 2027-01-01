@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.1 — 2027-01-01
+
+### What's changed
+
+- fix(attach): update hooks installed by older releases (#429)
+
 ## v0.5.0 — 2027-01-01
 
 ### What's changed
