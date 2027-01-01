@@ -14,11 +14,13 @@ defmodule ControlKeelWeb.ApiObservabilityTest do
   @scopes ~w(sessions:read findings:read cost:read proofs:read memory:read)
   @secret "sk-ant-" <> String.duplicate("a1B2", 8)
 
+  @overview ~w(sessions:read findings:read cost:read)
+
   @reports %{
-    "status" => "sessions:read",
-    "loop" => "sessions:read",
-    "trends" => "sessions:read",
-    "recommendations" => "sessions:read",
+    "status" => @overview,
+    "loop" => @overview,
+    "trends" => @overview,
+    "recommendations" => @overview,
     "imports" => "sessions:read",
     "problems" => "findings:read",
     "evals" => "findings:read",
@@ -33,9 +35,9 @@ defmodule ControlKeelWeb.ApiObservabilityTest do
     "memory-quality" => "memory:read"
   }
   @session_reports %{
-    "" => "sessions:read",
+    "" => @overview,
     "/timeline" => "sessions:read",
-    "/export" => "sessions:read",
+    "/export" => @overview,
     "/memory" => "memory:read"
   }
 
@@ -179,18 +181,20 @@ defmodule ControlKeelWeb.ApiObservabilityTest do
     end
   end
 
-  test "each endpoint needs its own scope", %{own: own} do
+  test "each endpoint needs the scopes of what it contains", %{own: own} do
     session_paths =
       Map.new(@session_reports, fn {suffix, scope} ->
         {"sessions/#{own.session.id}#{suffix}", scope}
       end)
 
-    tokens = Map.new(@scopes, &{&1, token(own.workspace, [&1])})
     others = Map.new(@scopes, &{&1, token(own.workspace, @scopes -- [&1])})
 
-    for {path, scope} <- Map.merge(@reports, session_paths) do
-      assert tokens[scope] |> fetch(path) |> response(200)
-      assert others[scope] |> fetch(path) |> json_response(403) == %{"error" => "forbidden"}
+    for {path, scopes} <- Map.merge(@reports, session_paths), scopes = List.wrap(scopes) do
+      assert own.workspace |> token(scopes) |> fetch(path) |> response(200)
+
+      for scope <- scopes do
+        assert others[scope] |> fetch(path) |> json_response(403) == %{"error" => "forbidden"}
+      end
     end
   end
 

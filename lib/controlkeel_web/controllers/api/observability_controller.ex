@@ -14,15 +14,17 @@ defmodule ControlKeelWeb.API.ObservabilityController do
   alias ControlKeel.Observability
   alias ControlKeel.Observability.Telemetry
 
+  # A report needs the scope of everything it contains.
+  @overview ["sessions:read", "findings:read", "cost:read"]
   @scopes %{
-    status: "sessions:read",
-    loop: "sessions:read",
-    trends: "sessions:read",
-    recommendations: "sessions:read",
+    status: @overview,
+    loop: @overview,
+    trends: @overview,
+    recommendations: @overview,
     imports: "sessions:read",
-    session: "sessions:read",
+    session: @overview,
     timeline: "sessions:read",
-    export: "sessions:read",
+    export: @overview,
     problems: "findings:read",
     evals: "findings:read",
     saved_evals: "findings:read",
@@ -40,10 +42,15 @@ defmodule ControlKeelWeb.API.ObservabilityController do
   def action(conn, _opts) do
     action = action_name(conn)
 
-    case authorize_own_workspace(conn, Map.fetch!(@scopes, action)) do
-      :ok -> apply(__MODULE__, action, [conn, conn.params])
-      {:error, :forbidden} -> conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
-    end
+    allowed? =
+      @scopes
+      |> Map.fetch!(action)
+      |> List.wrap()
+      |> Enum.all?(&(authorize_own_workspace(conn, &1) == :ok))
+
+    if allowed?,
+      do: apply(__MODULE__, action, [conn, conn.params]),
+      else: conn |> put_status(:forbidden) |> json(%{error: "forbidden"})
   end
 
   def status(conn, params),

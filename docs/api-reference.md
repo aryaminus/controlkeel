@@ -95,7 +95,8 @@ The observability endpoints return the same JSON as the matching `controlkeel ob
 
 | Endpoints under `/api/v1/observability` | Scope |
 | --- | --- |
-| `status`, `loop`, `trends`, `recommendations`, `imports`, `sessions/:id` and its `timeline` and `export` | `sessions:read` |
+| `status`, `loop`, `trends`, `recommendations`, `sessions/:id`, `sessions/:id/export` | `sessions:read`, `findings:read` and `cost:read` |
+| `imports`, `sessions/:id/timeline` | `sessions:read` |
 | `problems`, `evals`, `evals/saved` | `findings:read` |
 | `costs`, `compare` | `cost:read` |
 | `regressions`, `promotions`, `benchmarks/*` | `proofs:read` |
