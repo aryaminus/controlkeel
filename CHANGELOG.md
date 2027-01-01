@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.3 — 2027-01-01
+
+### What's changed
+
+- Merge commit from fork
+
 ## v0.5.2 — 2027-01-01
 
 ### What's changed
