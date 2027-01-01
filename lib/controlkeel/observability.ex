@@ -1545,7 +1545,7 @@ defmodule ControlKeel.Observability do
   defp maybe_filter_event_workspace(query, nil), do: unfiltered(query)
 
   defp maybe_filter_event_workspace(query, workspace_id),
-    do: where(query, [_e, s], s.workspace_id == ^workspace_id)
+    do: where(query, [e], e.workspace_id == ^workspace_id)
 
   defp repeated_event_runs(events, limit) do
     events
@@ -1899,12 +1899,12 @@ defmodule ControlKeel.Observability do
   defp maybe_filter_aggregate_workspace(query, nil), do: unfiltered(query)
 
   defp maybe_filter_aggregate_workspace(query, workspace_id),
-    do: where(query, [_f, s], s.workspace_id == ^workspace_id)
+    do: where(query, [f], f.workspace_id == ^workspace_id)
 
   defp maybe_filter_workspace(query, nil), do: unfiltered(query)
 
   defp maybe_filter_workspace(query, workspace_id),
-    do: where(query, [_f, s], s.workspace_id == ^workspace_id)
+    do: where(query, [f], f.workspace_id == ^workspace_id)
 
   defp cost_invocations(opts) do
     base = from(i in Invocation, join: s in assoc(i, :session), preload: [session: s])
@@ -1924,7 +1924,7 @@ defmodule ControlKeel.Observability do
   defp maybe_filter_invocation_workspace(query, nil), do: unfiltered(query)
 
   defp maybe_filter_invocation_workspace(query, workspace_id),
-    do: where(query, [_i, s], s.workspace_id == ^workspace_id)
+    do: where(query, [i], i.workspace_id == ^workspace_id)
 
   defp normalize_cost_group(group) when group in @cost_group_fields, do: group
   defp normalize_cost_group(_group), do: "model"

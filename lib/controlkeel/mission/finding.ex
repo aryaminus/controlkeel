@@ -17,6 +17,8 @@ defmodule ControlKeel.Mission.Finding do
     field :metadata, :map, default: %{}
     field :synced_at, :utc_datetime
 
+    # Set by the database from the session; never cast.
+    field :workspace_id, :integer
     belongs_to :session, Session
     belongs_to :task, Task
     belongs_to :extends_finding, Finding

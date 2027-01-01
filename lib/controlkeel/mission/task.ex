@@ -21,6 +21,8 @@ defmodule ControlKeel.Mission.Task do
     field :output_ref, :string
     field :trust_policy, :string, default: "full"
 
+    # Set by the database from the session; never cast.
+    field :workspace_id, :integer
     belongs_to :session, Session
     has_many :proof_bundles, ProofBundle
     has_many :reviews, Review
