@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.5.2 — 2027-01-01
+
+### What's changed
+
+- fix(cli): exit when the output closes early (#430)
+
 ## v0.5.1 — 2027-01-01
 
 ### What's changed
